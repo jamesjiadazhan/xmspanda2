@@ -8,7 +8,7 @@
 \tabular{ll}{
 Package: \tab xmspanda2\cr
 Type: \tab Package\cr
-Version: \tab 2.0.2\cr
+Version: \tab 2.1.0\cr
 Date: \tab 2026-12-23\cr
 License: \tab GPL-2\cr
 }

@@ -15,8 +15,16 @@ get_survivalanalysis <-
     Xmat1 <- cbind(colnames(Xmat[, -c(1)]), t(Xmat[, -c(1)]))
     Xmat1 <- as.data.frame(Xmat1)
     colnames(Xmat1)[1] <- "SID"
+
+    # t() made text of the intensities; convert them back to numbers. Features without any number stay categories
+    Xmat1[, -c(1)] <- lapply(Xmat1[, -c(1), drop = FALSE], function(x) {
+      values <- suppressWarnings(as.numeric(as.character(x)))
+      if (all(is.na(values))) as.factor(x) else values
+    })
     colnames(Ymat)[1:3] <- c("SID", "time", "status")
 
+    # merge() sorts the samples by their ID and keeps only the samples that are in both tables.
+    # The columns of Ymat come first, then the features
     sdata1 <- merge(Ymat, Xmat1, by = "SID")
 
     # ---- Feature selection with LASSO ----
@@ -71,14 +79,11 @@ get_survivalanalysis <-
     # ---- One model for each feature ----
 
     res <- lapply((ncol(Ymat) + 1):ncol(sdata1), function(j) {
-      # values without any number are used as categories
-      intensity <- as.numeric(as.character(sdata1[, c(j)]))
-      if (length(which(is.na(intensity) == FALSE)) < 1) {
-        intensity <- as.factor(sdata1[, c(j)])
-      }
-
-      # columns: time, status, the feature (with its name), other covariates
-      sdata_temp <- as.data.frame(cbind(Ymat[, -c(1)], intensity))
+      # survival data and intensities of the same samples (both from the merged table).
+      # Columns: time, status, the feature (with its name), other covariates
+      survival_data <- sdata1[, 2:ncol(Ymat)]
+      colnames(survival_data) <- colnames(Ymat)[-c(1)]
+      sdata_temp <- cbind(survival_data, intensity = sdata1[, j])
       cnames_other <- colnames(sdata_temp)
       cnames_other <- cnames_other[!(cnames_other %in% c("time", "status", "intensity"))]
       sdata_temp <- sdata_temp[, c("time", "status", "intensity", cnames_other)]
@@ -111,11 +116,10 @@ get_survivalanalysis <-
       plot_title <- text_label(paste0(title_text, colnames(sdata1)[j]), size = 16)
       print(arrange_plots(plot_title, res$plots[[2]], ncol = 1, nrow = 2, heights = c(1, 5)))
 
-      # element 7 of the summary is the table of the coefficients
-      s1 <- summary(res$stats[[1]])
-
-      # coefficients and the 95% limits (hazard ratio -/+ 1.96 standard errors)
-      resvec <- c(s1[[7]], s1[[7]][2] - 1.96 * s1[[7]][3], s1[[7]][2] + 1.96 * s1[[7]][3])
+      # The first row of the coefficients is the feature, the other rows are the covariates.
+      # The 95% limits are calculated on the log scale: exp(coef -/+ 1.96 standard errors)
+      feature <- summary(res$stats[[1]])$coefficients[1, ]
+      resvec <- c(feature, exp(feature[1] + c(-1.96, 1.96) * feature[3]))
 
       return(resvec)
     })

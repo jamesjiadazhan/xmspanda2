@@ -250,10 +250,9 @@ get_lineplots <-
         # ---- Pages with one or four plots ----
 
         if (multiple.figures.perpanel == TRUE) {
-          # Plot number k, or NULL.
-          # NOTE: "<" instead of "<=", so the last plot can be missing. Kept as in the original package.
+          # plot number k, or NULL (empty place) after the last plot
           get_plot <- function(k) {
-            if (k < length(plot_res)) plot_res[[k]]$plot_res else NULL
+            if (k <= length(plot_res)) plot_res[[k]]$plot_res else NULL
           }
 
           res <- lapply(seq(1, length(plot_res), 4), function(i) {
@@ -358,9 +357,9 @@ get_lineplots <-
         # ---- Pages with one or four plots ----
 
         if (multiple.figures.perpanel == TRUE) {
-          # Plot number k, or "" (see the note above about "<")
+          # plot number k, or NULL (empty place) after the last plot
           get_plot <- function(k) {
-            if (k < length(plot_res)) plot_res[[k]]$plot_res else ""
+            if (k <= length(plot_res)) plot_res[[k]]$plot_res else NULL
           }
 
           res <- lapply(seq(1, length(plot_res), 4), function(i) {

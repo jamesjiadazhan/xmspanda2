@@ -89,6 +89,16 @@ Scripts for xmsPANDA work after replacing `library(xmsPANDA)` with `library(xmsp
 
 ## Changes
 
+### 2.1.0
+
+This version fixes bugs that xmsPANDA 1.3.2 also has. **Please run the analysis again if you used one of these functions with xmsPANDA or with an earlier version of xmspanda2.**
+
+- **Fixed: `get_survivalanalysis()` mixed up the samples.** The intensities were sorted by sample ID, but the survival data were not. The results were wrong if the survival table was not already sorted by sample ID. In addition, the models with all features (including the LASSO selection) used the intensities as categories instead of numbers, and the result table was mixed up if the survival table had covariates.
+- **Fixed: `limma2wayrepeat` used the subject IDs as factor 1** and the real factor 1 as factor 2. The real factor 2 was not tested. The p-values and the selected features change.
+- **Fixed: wrong 95% confidence limits of hazard ratios** in `get_survivalanalysis()` and `get_forestplot()`. They are now calculated on the log scale, `exp(coef ± 1.96 × se)`. The hazard ratios and p-values of the forest plot did not change.
+- **Fixed: missing plots with four figures per page** (`multiple.figures.perpanel = TRUE`). Box plots and line plots could leave out the last feature, and spaghetti plots showed only the first quarter of the features.
+- **Fixed: the post hoc tables of limma did not have the first comparison**, for example `Factor1Group1-Group2`. This applies to one factor with more than two groups and to two factors. The p-values that are used to select the features did not change.
+
 ### 2.0.2
 
 - The code was reorganized and commented. Long `if`/`else` chains use a small `case_when()` helper (same notation as in dplyr, but no new dependency), repeated blocks are now functions, unused code was removed, and everything is formatted with styler. The arguments and results of the functions did not change.

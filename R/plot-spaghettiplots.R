@@ -252,25 +252,8 @@ get_spaghettiplots <-
     # ---- Draw the plots ----
 
     if (boxplot.type == "ggplot") {
-      # `res` has one figure per plot, or one per four plots; only its length is used below
-      if (length(plot_res) > 0) {
-        if (multiple.figures.perpanel == FALSE) {
-          res <- lapply(seq(1, length(plot_res), 1), function(i) {
-            arrange_plots(plot_res[[i]], ncol = 1, nrow = 1, heights = c(6), legend = "top", align = TRUE)
-          })
-        } else {
-          # plot number k, or NULL (empty place) at the end of the list
-          plot_at <- function(k) if (k < length(plot_res)) plot_res[[k]] else NULL
-          res <- lapply(seq(1, length(plot_res), 4), function(i) {
-            arrange_plots(plot_res[[i]], plot_at(i + 1), plot_at(i + 2), plot_at(i + 3),
-              ncol = 2, nrow = 2, heights = c(4, 4), legend = "none", align = TRUE
-            )
-          })
-        }
-      }
-
       # one page per plot, with panels of the same size
-      for (i in 1:length(res)) {
+      for (i in seq_along(plot_res)) {
         p_fixed <- set_panel_size(plot_res[[i]] + theme(legend.position = "top"),
           width  = unit(plot.width - 0.5, "in"),
           height = unit(plot.height - 0.5, "in")

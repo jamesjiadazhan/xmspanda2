@@ -943,7 +943,7 @@ diffexp.child <-
                 close_figure()
               }
             } else {
-              results2 <- fit2$p.value[, -c(1)]
+              results2 <- fit2$p.value
             }
             if (has_names) {
               posthoc_table <- cbind(p.value, adjusted.P.value, results2, data_m_fc_with_names, data_m_fc_withfeats[, -c(1:2)])
@@ -965,7 +965,9 @@ diffexp.child <-
         # ---- Feature selection: limma, two factors ----
 
         if (featselmethod == "limma2way") {
-          colnames(classlabels_orig) <- c("SampleID", "Factor1", "Factor2")
+          # with repeated measurements, the second column has the subject IDs
+          repeated <- analysistype == "twowayrepeat"
+          colnames(classlabels_orig) <- c("SampleID", if (repeated) "SubjectNum", "Factor1", "Factor2")
           if (alphabetical.order == FALSE) {
             Factor1 <- factor_in_order(classlabels_orig$Factor1)
             Factor2 <- factor_in_order(classlabels_orig$Factor2)
@@ -1006,7 +1008,7 @@ diffexp.child <-
               close_figure()
             }
           } else {
-            results2 <- fit2$p.value[, -c(1)]
+            results2 <- fit2$p.value
           }
           if (has_names) {
             posthoc_table <- cbind(p.value, adjusted.p.value, results2, data_m_fc_with_names, data_m_fc_withfeats[, -c(1:2)])

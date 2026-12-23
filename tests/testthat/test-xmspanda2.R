@@ -104,3 +104,79 @@ test_that("similar clusters are merged with similarity.matrix = \"TOM\"", {
   }, numeric(1))
   expect_lt(n_clusters[2], n_clusters[1])
 })
+
+# survival data of 60 patients; m1 changes the risk, m2 is noise. Sample IDs are not in alphabetical order
+survival_example <- function() {
+  set.seed(3)
+  n <- 60
+  ids <- paste0("S", 1:n)
+  X <- data.frame(Name = c("m1", "m2"), matrix(rnorm(2 * n), 2, dimnames = list(NULL, ids)))
+  risk <- as.numeric(X[1, -1])
+  Y <- data.frame(SID = ids, time = round(rexp(n, exp(risk) / 500)) + 1, status = rbinom(n, 1, 0.8), age = rnorm(n, 60, 8))
+  list(X = X, Y = Y, risk = risk)
+}
+
+test_that("survival models use the right samples and correct confidence limits", {
+  skip_if_not_installed("survival")
+  d <- survival_example()
+  pdf(NULL)
+  on.exit(graphics.off())
+  expected <- summary(survival::coxph(survival::Surv(time, status) ~ risk + age, data = cbind(d$Y, risk = d$risk)))
+  run <- function(Y) suppressWarnings(get_survivalanalysis(d$X, Y, GroupBy.variable = "none", newdevice = FALSE))
+
+  res <- run(d$Y)
+  expect_equal(ncol(res), 7)
+  expect_equal(unname(unlist(res[1, 1:5])), unname(expected$coefficients[1, ]), tolerance = 1e-6)
+  expect_equal(unname(unlist(res[1, 6:7])), unname(expected$conf.int[1, 3:4]), tolerance = 1e-3)
+
+  # the order of the samples does not matter
+  expect_equal(run(d$Y[sample(nrow(d$Y)), ]), res, tolerance = 1e-6)
+})
+
+test_that("limma2wayrepeat tests the two factors, not the subjects", {
+  set.seed(5)
+  labels <- expand.grid(time = c("T0", "T1"), subject = paste0("P", 1:12))
+  labels$group <- ifelse(as.integer(labels$subject) <= 6, "A", "B")
+  labels$id <- paste0(labels$subject, labels$time)
+  x <- matrix(rnorm(20 * 24, 20), 20, dimnames = list(NULL, labels$id))
+  x <- x + matrix(rnorm(20 * 12), 20)[, as.integer(labels$subject)]
+  x[1, labels$group == "B"] <- x[1, labels$group == "B"] + 8
+  x[2, labels$time == "T1"] <- x[2, labels$time == "T1"] + 8
+  out <- file.path(tempdir(), "limma2wayrepeat")
+  capture.output(suppressWarnings(diffexp(
+    Xmat = data.frame(mz = 100 + 1:20, time = 1:20, x, check.names = FALSE),
+    Ymat = labels[, c("id", "subject", "group", "time")], parentoutput_dir = out, featselmethod = "limma2wayrepeat",
+    pairedanalysis = TRUE, input.intensity.scale = "log2", normalization.method = "none", fdrmethod = "none",
+    foldchangethresh = 0, generate.boxplots = FALSE, plots.res = 72
+  )))
+  file <- list.files(out, "limma_2wayposthoc_pvalues.txt", recursive = TRUE, full.names = TRUE)
+  res <- read.table(file, sep = "\t", header = TRUE, check.names = FALSE)
+
+  # the same model fitted directly with limma
+  group <- factor(labels$group)
+  time <- factor(labels$time)
+  contrasts(group) <- contr.sum(2)
+  contrasts(time) <- contr.sum(2)
+  design <- model.matrix(~ group * time)
+  correlation <- limma::duplicateCorrelation(round(x, 5), design, block = labels$subject)$consensus
+  fit <- limma::eBayes(limma::lmFit(round(x, 5), design, block = labels$subject, correlation = correlation)[, -1])
+  expect_equal(res[["Factor1A-B"]], unname(fit$p.value[, 1]), tolerance = 1e-3)
+  expect_equal(res[["Factor2T0-T1"]], unname(fit$p.value[, 2]), tolerance = 1e-3)
+  expect_equal(res$P.value, unname(fit$F.p.value), tolerance = 1e-3)
+  expect_false(any(grepl("P[0-9]+-", names(res))))
+})
+
+test_that("pages with four plots show all features", {
+  X <- exh1n1$Xmat[1:4, ]
+  drawn <- 0
+  local_mocked_bindings(arrange_plots = function(...) {
+    drawn <<- drawn + sum(vapply(list(...), ggplot2::is.ggplot, TRUE))
+    ggplot2::ggplot()
+  }, .package = "xmspanda2")
+  out <- file.path(tempdir(), "boxplots")
+  dir.create(out, showWarnings = FALSE)
+  wd <- setwd(out)
+  on.exit(setwd(wd))
+  suppressWarnings(get_boxplots(X = X, Y = exh1n1$Ymat, parentoutput_dir = out, multiple.figures.perpanel = TRUE))
+  expect_equal(drawn, 4)
+})

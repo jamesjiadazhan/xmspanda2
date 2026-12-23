@@ -366,10 +366,9 @@ get_boxplots_child <- function(X, Y, feature_table_file, parentoutput_dir, class
             arrange_plots(plot_res[[i]], ncol = 1, nrow = 1, heights = c(plot.height), legend = "top", align = TRUE)
           })
         } else {
-          # Plot number k, or NULL.
-          # NOTE: "<" instead of "<=", so the last plot can be missing. Kept as in the original package.
+          # plot number k, or NULL (empty place) after the last plot
           get_plot <- function(k) {
-            if (k < length(plot_res)) plot_res[[k]] else NULL
+            if (k <= length(plot_res)) plot_res[[k]] else NULL
           }
 
           res <- lapply(seq(1, length(plot_res), 4), function(i) {

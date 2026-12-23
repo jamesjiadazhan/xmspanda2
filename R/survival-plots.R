@@ -282,8 +282,9 @@ get_forestplot <-
     plotdata <- data.frame(
       predictor = as.character(rownames(coef_table)),
       hazard_ratio = as.numeric(round(coef_table[, 2], 3)),
-      upper = as.numeric(coef_table[, 2]) + 1.96 * as.numeric(coef_table[, 3]),
-      lower = as.numeric(coef_table[, 2]) - 1.96 * as.numeric(coef_table[, 3]),
+      # 95% limits, calculated on the log scale
+      upper = as.numeric(exp(coef_table[, 1] + 1.96 * coef_table[, 3])),
+      lower = as.numeric(exp(coef_table[, 1] - 1.96 * coef_table[, 3])),
       pvalue = as.numeric(round(coef_table[, 5], 3)),
       stringsAsFactors = FALSE
     )
