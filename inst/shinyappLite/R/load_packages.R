@@ -1,0 +1,13 @@
+suppressWarnings(suppressPackageStartupMessages({
+  library(xmspanda2)
+  library(shiny)
+  library(shinyjs)
+  library(shinyBS)
+  library(DT)
+  library(plotly)
+  library(ggplot2)
+  library(shinycssloaders)
+  library(colourpicker)
+  library(R.utils)
+  library(shinyWidgets)
+}))

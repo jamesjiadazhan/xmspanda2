@@ -1,0 +1,7 @@
+^examples_and_manual\.zip$
+^\.git$
+^\.gitignore$
+^\._.*
+/\._.*
+^.*\.Rproj$
+^\.Rproj\.user$

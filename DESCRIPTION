@@ -1,0 +1,82 @@
+Package: xmspanda2
+Type: Package
+Title: Biomarker Discovery, Network, and Exploratory Data Analysis
+Version: 2.0.0
+Date: 2026-12-23
+Authors@R: c(
+    person("Karan", "Uppal", role = "aut", comment = "Author of the original package xmsPANDA"),
+    person("James Jiada", "Zhan", email = "108076575+jamesjiadazhan@users.noreply.github.com", role = c("aut", "cre")))
+Description: Functions to perform feature selection for classification and
+    regression, network analysis, exploratory data analysis, normalization,
+    and functional class scoring of metabolomics and other omics data.
+    Modernized version of the package xmsPANDA with few dependencies.
+License: GPL-2
+URL: https://github.com/jamesjiadazhan/xmspanda2
+BugReports: https://github.com/jamesjiadazhan/xmspanda2/issues
+Encoding: UTF-8
+LazyData: true
+LazyDataCompression: xz
+Depends:
+    R (>= 4.2.0)
+Imports:
+    cluster,
+    dynamicTreeCut,
+    e1071,
+    fastcluster,
+    fdrtool,
+    ggplot2,
+    graphics,
+    grDevices,
+    grid,
+    igraph,
+    limma,
+    MASS,
+    methods,
+    nlme,
+    parallel,
+    RankAggreg,
+    RColorBrewer,
+    stats,
+    survival,
+    utils
+Suggests:
+    Boruta,
+    circlize,
+    CMA,
+    colourpicker,
+    corpcor,
+    corrplot,
+    DESeq2,
+    DT,
+    earth,
+    GeneNet,
+    glmnet,
+    graph,
+    h2o,
+    impute,
+    KEGGREST,
+    mclust,
+    pamr,
+    party,
+    pathview,
+    pcaMethods,
+    plotly,
+    R.utils,
+    randomForest,
+    robust,
+    ROSE,
+    shiny,
+    shinyBS,
+    shinycssloaders,
+    shinyjs,
+    shinyWidgets,
+    statmod,
+    stepPlr,
+    SummarizedExperiment,
+    survminer,
+    sva,
+    testthat (>= 3.0.0),
+    vsn,
+    WGCNA
+Config/testthat/edition: 3
+biocViews: Metabolomics, FeatureExtraction, Classification, Network
