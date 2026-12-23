@@ -1,38 +1,68 @@
 # Tests and linear models for one feature; the callers apply them to all features
 
-# Linear, logistic or Poisson regression, optionally with robust standard errors
+# Recode a two-class outcome: first level = 0, second level = 1
+recode_two_classes <- function(x) {
+  labels_1 <- levels(as.factor(x))
+  x <- replace(x, which(x == labels_1[1]), 0)
+  replace(x, which(x == labels_1[2]), 1)
+}
+
+# Coefficient table of a model with robust standard errors, z-tests and 95% confidence limits
+robust_coefficients <- function(model, vcovHC.type) {
+  std.err <- sqrt(diag(robust_vcov(model, vcovHC.type)))
+  cbind(
+    Estimate = coef(model), "Robust SE" = std.err, "z value" = coef(model) / std.err,
+    "Pr(>|z|)" = 2 * pnorm(abs(coef(model) / std.err), lower.tail = FALSE),
+    LL = coef(model) - 1.96 * std.err,
+    UL = coef(model) + 1.96 * std.err
+  )
+}
+
+# Linear mixed model with correlated errors within the subjects (column subject_inf of dataA).
+# modeltype: ".RI" = random intercept, ".RIRS" = random intercept and random slope;
+# "lme" or "nlme" is the function of the package nlme that fits the model.
+# random_slope: formula of the random effects for the ".RIRS" models
+fit_mixed_model <- function(fixed, random_slope, dataA, modeltype) {
+  random <- if (modeltype %in% c("lme.RIRS", "nlme.RIRS")) random_slope else ~ 1 | subject_inf
+
+  # res does not exist for other model types, so that they stop with an error
+  if (modeltype %in% c("lme.RI", "lme.RIRS")) {
+    res <- lme(fixed,
+      random = random, data = dataA, control = lmeControl(opt = "optim"),
+      correlation = corCompSymm(form = ~ 1 | subject_inf)
+    )
+  } else if (modeltype %in% c("nlme.RI", "nlme.RIRS")) {
+    res <- nlme(fixed,
+      random = random, data = dataA, control = lmeControl(opt = "optim"),
+      correlation = corCompSymm(form = ~ 1 | subject_inf)
+    )
+  }
+  res
+}
+
+# Linear, logistic or Poisson regression, optionally with robust standard errors.
+# dataA: column 1 = Response (the feature), column 2 = outcome, other columns = covariates.
+# Linear regression: the feature is the response. Logistic and Poisson regression: the outcome is
+# the response and the feature is a predictor.
+# Returns p-values, estimates, test statistics, standard errors, adjusted R2 and confidence limits
+# of all coefficients except the intercept.
 diffexplmreg <-
   function(dataA, logistic_reg = FALSE, poisson_reg = FALSE, robust.estimate = FALSE, vcovHC.type = "HC3") {
     dataA <- as.data.frame(dataA)
+    cnames1 <- colnames(dataA)
+    cnames1[2] <- "Class"
+    colnames(dataA) <- cnames1
 
+    # ---- Fit the model ----
     if (logistic_reg == TRUE) {
-      cnames1 <- colnames(dataA)
-      cnames1[2] <- "Class"
-      colnames(dataA) <- cnames1
-
-      labels_1 <- levels(as.factor(dataA$Class))
-
-      dataA$Class <- replace(dataA$Class, which(dataA$Class == labels_1[1]), 0)
-      dataA$Class <- replace(dataA$Class, which(dataA$Class == labels_1[2]), 1)
-
+      dataA$Class <- recode_two_classes(dataA$Class)
       a1 <- glm(dataA$Class ~ ., family = binomial(logit), data = dataA)
+    } else if (poisson_reg == TRUE) {
+      dataA$Class <- as.numeric(dataA$Class)
+      a1 <- glm(dataA$Class ~ ., family = poisson(log), data = dataA)
     } else {
-      if (poisson_reg == TRUE) {
-        cnames1 <- colnames(dataA)
-        cnames1[2] <- "Class"
-        colnames(dataA) <- cnames1
-
-        labels_1 <- levels(as.factor(dataA$Class))
-        dataA$Class <- as.numeric(dataA$Class)
-
-        a1 <- glm(dataA$Class ~ ., family = poisson(log), data = dataA)
-      } else {
-        cnames1 <- colnames(dataA)
-        cnames1[2] <- "Class"
-        colnames(dataA) <- cnames1
-        dataA$Class <- as.numeric(dataA$Class)
-        a1 <- lm(dataA$Response ~ ., data = dataA)
-      }
+      dataA$Class <- as.numeric(dataA$Class)
+      a1 <- lm(dataA$Response ~ ., data = dataA)
     }
     s1 <- summary(a1)
 
@@ -42,142 +72,122 @@ diffexplmreg <-
       r2 <- NA
     }
 
+    # ---- Coefficient table ----
+    # columns: estimate, standard error, test statistic, p-value
     if (robust.estimate == FALSE) {
       s1 <- s1$coefficients
     } else {
-      cov.a1 <- robust_vcov(a1, vcovHC.type)
-      std.err <- sqrt(diag(cov.a1))
-      s1 <- cbind(
-        Estimate = coef(a1), "Robust SE" = std.err, "z value" = coef(a1) / std.err,
-        "Pr(>|z|)" = 2 * pnorm(abs(coef(a1) / std.err), lower.tail = FALSE),
-        LL = coef(a1) - 1.96 * std.err,
-        UL = coef(a1) + 1.96 * std.err
-      )
+      s1 <- robust_coefficients(a1, vcovHC.type)
     }
 
     if (nrow(s1) > 1) {
+      # remove the intercept; a single remaining row becomes a vector and has to be a table again
       s1 <- s1[-c(1), ]
-
       if (dim(dataA)[2] < 3) {
         s1 <- t(s1)
       }
 
+      # 95% confidence limits
       confint_lower <- s1[, 1] - (1.96 * s1[, 2])
       confint_upper <- s1[, 1] + (1.96 * s1[, 2])
 
-      return(list("mainpvalues" = s1[, 4], "estimates" = s1[, 1], "statistic" = s1[, 3], "stderr" = s1[, 2], "r2" = r2, "confint" = c(confint_lower, confint_upper)))
+      return(list(
+        "mainpvalues" = s1[, 4], "estimates" = s1[, 1], "statistic" = s1[, 3], "stderr" = s1[, 2],
+        "r2" = r2, "confint" = c(confint_lower, confint_upper)
+      ))
     } else {
-      return(list("mainpvalues" = NA, "estimates" = NA, "statistic" = NA, "stderr" = NA, "r2" = r2, "confint" = c(NA, NA)))
+      # only the intercept could be estimated
+      return(list(
+        "mainpvalues" = NA, "estimates" = NA, "statistic" = NA, "stderr" = NA,
+        "r2" = r2, "confint" = c(NA, NA)
+      ))
     }
   }
 
-# Linear mixed model for a numeric outcome and repeated measures
+# Linear mixed model for a numeric outcome (Factor1) and repeated measures.
+# covar.matrix: optional covariates. modeltype: see fit_mixed_model().
+# Returns p-value, estimate, standard error and t-value of the outcome, or NA if the model with
+# random slopes cannot be fitted.
 diffexplmregrepeat <-
   function(dataA, subject_inf, modeltype = "lme.RIRS", covar.matrix = NA) {
     dataA <- as.data.frame(dataA)
-
-    Subject <- subject_inf
     dataA <- cbind(dataA, subject_inf)
 
     if (!is_missing(covar.matrix)) {
-      if (modeltype == "lme.RI") {
-        res <- lme(as.numeric(Response) ~ as.numeric(Factor1) + covar.matrix, random = ~ 1 | subject_inf, data = dataA, control = lmeControl(opt = "optim"), correlation = corCompSymm(form = ~ 1 | subject_inf))
-      } else {
-        if (modeltype == "lme.RIRS") {
-          res <- try(lme(as.numeric(Response) ~ as.numeric(Factor1) + covar.matrix, random = ~ 1 + Factor1 | subject_inf, data = dataA, control = lmeControl(opt = "optim"), correlation = corCompSymm(form = ~ 1 | subject_inf)), silent = TRUE)
-        } else {
-          if (modeltype == "nlme.RIRS") {
-            res <- try(nlme(as.numeric(Response) ~ as.numeric(Factor1) + covar.matrix, random = ~ 1 + Factor1 | subject_inf, data = dataA, control = lmeControl(opt = "optim"), correlation = corCompSymm(form = ~ 1 | subject_inf)), silent = TRUE)
-          } else {
-            if (modeltype == "nlme.RI") {
-              res <- nlme(as.numeric(Response) ~ as.numeric(Factor1) + covar.matrix, random = ~ 1 | subject_inf, data = dataA, control = lmeControl(opt = "optim"), correlation = corCompSymm(form = ~ 1 | subject_inf))
-            }
-          }
-        }
-      }
+      fixed <- as.numeric(Response) ~ as.numeric(Factor1) + covar.matrix
     } else {
-      if (modeltype == "lme.RI") {
-        res <- lme(as.numeric(Response) ~ as.numeric(Factor1), random = ~ 1 | subject_inf, data = dataA, control = lmeControl(opt = "optim"), correlation = corCompSymm(form = ~ 1 | subject_inf))
-      } else {
-        if (modeltype == "lme.RIRS") {
-          res <- try(lme(as.numeric(Response) ~ as.numeric(Factor1), random = ~ 1 + Factor1 | subject_inf, data = dataA, control = lmeControl(opt = "optim"), correlation = corCompSymm(form = ~ 1 | subject_inf)), silent = TRUE)
-        } else {
-          if (modeltype == "nlme.RIRS") {
-            res <- try(nlme(as.numeric(Response) ~ as.numeric(Factor1), random = ~ 1 + Factor1 | subject_inf, data = dataA, control = lmeControl(opt = "optim"), correlation = corCompSymm(form = ~ 1 | subject_inf)), silent = TRUE)
-          } else {
-            if (modeltype == "nlme.RI") {
-              res <- nlme(as.numeric(Response) ~ as.numeric(Factor1), random = ~ 1 | subject_inf, data = dataA, control = lmeControl(opt = "optim"), correlation = corCompSymm(form = ~ 1 | subject_inf))
-            }
-          }
-        }
-      }
+      fixed <- as.numeric(Response) ~ as.numeric(Factor1)
     }
+    random_slope <- ~ 1 + Factor1 | subject_inf
+
+    # models with random slopes often do not converge: no error in this case
+    if (modeltype %in% c("lme.RIRS", "nlme.RIRS")) {
+      res <- try(fit_mixed_model(fixed, random_slope, dataA, modeltype), silent = TRUE)
+    } else {
+      res <- fit_mixed_model(fixed, random_slope, dataA, modeltype)
+    }
+
     if (is(res, "try-error")) {
       return(NA)
     } else {
+      # row 2 = Factor1 (row 1 is the intercept)
       s1 <- summary(res)
-
       s2 <- s1$tTable[2, c("p-value", "Value", "Std.Error", "t-value")]
       return(s2)
     }
   }
 
-# Logistic regression
+# Logistic regression with Factor1 as the response and all other columns as predictors.
+# Returns p-values, estimates, z statistics, standard errors and 95% confidence limits.
 diffexplogitreg <-
   function(dataA) {
     dataA <- as.data.frame(dataA)
 
+    # code the two classes as 0 and 1
     labels_1 <- labels(as.factor(dataA$Factor1))
-
     dataA$Factor1 <- replace(dataA$Factor1, which(dataA$Factor1 == labels_1[1]), 0)
     dataA$Factor1 <- replace(dataA$Factor1, which(dataA$Factor1 == labels_1[2]), 1)
 
     a1 <- glm(dataA$Factor1 ~ ., family = binomial(logit), data = dataA)
 
-    c1 <- confint(a1, level = 0.95)
-    s1 <- summary(a1)
+    # the profile confidence limits are not used; the call stops with an error if they cannot be calculated
+    confint(a1, level = 0.95)
 
-    anova_res <- anova(a1)
-    num_rows <- dim(anova_res)
-
-    s1 <- s1$coefficients
+    # coefficients without the intercept
+    s1 <- summary(a1)$coefficients
     s1 <- s1[-c(1), ]
 
     confint_lower <- s1[, 1] - (1.96 * s1[, 2])
     confint_upper <- s1[, 1] + (1.96 * s1[, 2])
 
-    return(list("mainpvalues" = s1[, 4], "estimates" = s1[, 1], "zstat" = s1[, 3], "stderr" = s1[, 2], "confint" = c(confint_lower, confint_upper)))
+    return(list(
+      "mainpvalues" = s1[, 4], "estimates" = s1[, 1], "zstat" = s1[, 3], "stderr" = s1[, 2],
+      "confint" = c(confint_lower, confint_upper)
+    ))
   }
 
-# Cox proportional hazards model
+# Linear, logistic or Poisson regression. In spite of its name, this function does not fit a Cox model.
+# It is similar to diffexplmreg(), but always uses robust standard errors for the Poisson regression.
 diffexpcoxph <-
   function(dataA, logistic_reg = FALSE, poisson_reg = FALSE, vcovHC.type = "HC3") {
     dataA <- as.data.frame(dataA)
 
-    if (logistic_reg == TRUE) {
+    # the outcome is in column 2
+    if (logistic_reg == TRUE || poisson_reg == TRUE) {
       cnames1 <- colnames(dataA)
       cnames1[2] <- "Class"
       colnames(dataA) <- cnames1
+    }
 
-      labels_1 <- levels(as.factor(dataA$Class))
-
-      dataA$Class <- replace(dataA$Class, which(dataA$Class == labels_1[1]), 0)
-      dataA$Class <- replace(dataA$Class, which(dataA$Class == labels_1[2]), 1)
-
+    # ---- Fit the model ----
+    if (logistic_reg == TRUE) {
+      dataA$Class <- recode_two_classes(dataA$Class)
       a1 <- glm(dataA$Class ~ ., family = binomial(logit), data = dataA)
+    } else if (poisson_reg == TRUE) {
+      dataA$Class <- as.numeric(dataA$Class)
+      a1 <- glm(dataA$Class ~ ., family = poisson(log), data = dataA)
     } else {
-      if (poisson_reg == TRUE) {
-        cnames1 <- colnames(dataA)
-        cnames1[2] <- "Class"
-        colnames(dataA) <- cnames1
-
-        labels_1 <- levels(as.factor(dataA$Class))
-        dataA$Class <- as.numeric(dataA$Class)
-
-        a1 <- glm(dataA$Class ~ ., family = poisson(log), data = dataA)
-      } else {
-        a1 <- lm(dataA$Response ~ ., data = dataA)
-      }
+      a1 <- lm(dataA$Response ~ ., data = dataA)
     }
     s1 <- summary(a1)
 
@@ -186,32 +196,33 @@ diffexpcoxph <-
     } else {
       r2 <- NA
     }
+
+    # ---- Coefficient table ----
+    # columns: estimate, standard error, test statistic, p-value
     if (poisson_reg == FALSE) {
       s1 <- s1$coefficients
     } else {
-      cov.a1 <- robust_vcov(a1, vcovHC.type)
-      std.err <- sqrt(diag(cov.a1))
-      s1 <- cbind(
-        Estimate = coef(a1), "Robust SE" = std.err, "z value" = coef(a1) / std.err,
-        "Pr(>|z|)" = 2 * pnorm(abs(coef(a1) / std.err), lower.tail = FALSE),
-        LL = coef(a1) - 1.96 * std.err,
-        UL = coef(a1) + 1.96 * std.err
-      )
+      s1 <- robust_coefficients(a1, vcovHC.type)
     }
 
+    # remove the intercept; a single remaining row becomes a vector and has to be a table again
     s1 <- s1[-c(1), ]
-
     if (dim(dataA)[2] < 3) {
       s1 <- t(s1)
     }
 
+    # 95% confidence limits
     confint_lower <- s1[, 1] - (1.96 * s1[, 2])
     confint_upper <- s1[, 1] + (1.96 * s1[, 2])
 
-    return(list("mainpvalues" = s1[, 4], "estimates" = s1[, 1], "statistic" = s1[, 3], "stderr" = s1[, 2], "r2" = r2, "confint" = c(confint_lower, confint_upper)))
+    return(list(
+      "mainpvalues" = s1[, 4], "estimates" = s1[, 1], "statistic" = s1[, 3], "stderr" = s1[, 2],
+      "r2" = r2, "confint" = c(confint_lower, confint_upper)
+    ))
   }
 
-# One-way ANOVA with Tukey post-hoc tests
+# One-way ANOVA of Response with Tukey post-hoc tests for all pairs of groups (Factor1).
+# Returns the p-values of the ANOVA and of the pairs.
 diffexponewayanova <-
   function(dataA, covar.matrix = NA) {
     dataA <- as.data.frame(dataA)
@@ -221,13 +232,16 @@ diffexponewayanova <-
     posthoc <- TukeyHSD(x = a1, conf.level = 0.95)
     anova_res <- anova(a1)
 
+    # p-values without the row of the residuals
     num_rows <- dim(anova_res)
     pvalues_factors <- data.frame(t(anova_res["Pr(>F)"][-c(num_rows), ]))
 
     return(list("mainpvalues" = pvalues_factors, "posthocfactor1" = posthoc$Factor1[, 4]))
   }
 
-# Two-way ANOVA with Tukey post-hoc tests
+# Two-way ANOVA of Response (Factor1, Factor2 and their interaction) with Tukey post-hoc tests.
+# Returns the p-values of the ANOVA, the p-values of all pairs of groups and a plot of the
+# differences to the reference groups.
 diffexplmtwowayanova <-
   function(dataA, covar.matrix = NA, plot.tukeyhsd = FALSE, var.name = NA) {
     dataA <- as.data.frame(dataA)
@@ -235,47 +249,57 @@ diffexplmtwowayanova <-
     dataA$Factor1 <- as.factor(dataA$Factor1)
     dataA$Factor2 <- as.factor(dataA$Factor2)
 
+    # reference group of the interaction: the group of the first sample
     ref_group <- dataA$Factor1:dataA$Factor2
-
     ref_group <- ref_group[1]
 
-    # Fit a 2-way ANOVA model
     res <- aov(as.numeric(Response) ~ (Factor1) + (Factor2) + (Factor1) * (Factor2), data = dataA)
-
-    # get ANOVA results with p-values
     anova_res <- anova(res)
 
-    # Perform post-hoc comparisons using the Tukey Honestly Significant Differences (HSD) test
+    # post-hoc comparisons: Tukey honestly significant differences (HSD)
     posthoc <- TukeyHSD(x = res, conf.level = 0.95)
 
+    # ---- Plot of the differences ----
+
+    # rows of a post-hoc table that compare a group with the reference group
+    versus_reference <- function(tab, reference) {
+      tab[grep(rownames(tab), pattern = paste0("-", reference, "$")), ]
+    }
     p1 <- posthoc
-    p2 <- p1$`Factor1`[grep(rownames(p1$`Factor1`), pattern = paste("-", levels(dataA$Factor1)[1], "$", sep = "")), ]
-    p1$`Factor1` <- p2
-    p2 <- p1$`Factor2`[grep(rownames(p1$`Factor2`), pattern = paste("-", levels(dataA$Factor2)[1], "$", sep = "")), ]
-    p1$`Factor2` <- p2
-    p2 <- p1$`Factor1:Factor2`[grep(rownames(p1$`Factor1:Factor2`), pattern = paste("-", ref_group, "$", sep = "")), ]
+    p1$`Factor1` <- versus_reference(p1$`Factor1`, levels(dataA$Factor1)[1])
+    p1$`Factor2` <- versus_reference(p1$`Factor2`, levels(dataA$Factor2)[1])
+    p1$`Factor1:Factor2` <- versus_reference(p1$`Factor1:Factor2`, ref_group)
 
-    p1$`Factor1:Factor2` <- p2
+    ref_groups <- paste0(
+      "Differences in mean levels \ncompared to the reference group: ",
+      c(levels(dataA$Factor1)[1], levels(dataA$Factor2)[1], levels(dataA$Factor1:dataA$Factor2)[1])
+    )
+    plot_res <- try(
+      plotTukeyHSD1(tukey.res = p1, x.axis.label = "", y.axis.label = ref_groups, var.name = var.name),
+      silent = TRUE
+    )
 
-    ref_groups <- paste("Differences in mean levels \ncompared to the reference group: ", c(levels(dataA$Factor1)[1], levels(dataA$Factor2)[1], levels(dataA$Factor1:dataA$Factor2)[1]), sep = "")
+    # ---- Tables of p-values ----
 
-    plot_res <- try(plotTukeyHSD1(tukey.res = p1, x.axis.label = "", y.axis.label = ref_groups, var.name = var.name), silent = TRUE)
-
+    # ANOVA: one column per term, without the residuals
     num_rows <- dim(anova_res)[1]
 
     pvalues_factors <- data.frame(t(anova_res["Pr(>F)"][-c(num_rows), ]))
 
     names(pvalues_factors) <- rownames(anova_res)[-c(num_rows)]
 
+    # post-hoc tests: one column per pair of groups
     interact_res <- t(c(posthoc$Factor1[, 4], posthoc$Factor2[, 4], posthoc$"Factor1:Factor2"[, 4]))
 
     colnames(interact_res) <- c(rownames(posthoc$Factor1), rownames(posthoc$Factor2), rownames(posthoc$"Factor1:Factor2"))
 
-    # return resutls
     return(list("mainpvalues" = pvalues_factors, "posthoc" = interact_res, "plot.tukeyhsd" = plot_res))
   }
 
-# One-way ANOVA for repeated measures (mixed model)
+# One-way ANOVA for repeated measures (mixed model with the fixed effect Factor1).
+# analysismode = "regression" uses Factor1 as a number and has no post-hoc tests.
+# modeltype: "lme.RI", "lme.RIRS", "nlme.RI" or "nlme.RIRS", see fit_mixed_model().
+# Returns the p-value of Factor1 and the p-values of all pairs of groups.
 diffexplmonewayanovarepeat <-
   function(dataA, subject_inf, analysismode = "classification", modeltype = "RIRS", covar.matrix = NA) {
     dataA <- as.data.frame(dataA)
@@ -283,30 +307,25 @@ diffexplmonewayanovarepeat <-
     if (analysismode == "classification") {
       dataA$Factor1 <- as.factor(dataA$Factor1)
     }
-    Subject <- subject_inf
+
     dataA <- cbind(dataA, subject_inf)
 
-    if (modeltype == "lme.RI") {
-      res <- lme(as.numeric(Response) ~ Factor1, random = ~ 1 | subject_inf, data = dataA, control = lmeControl(opt = "optim"), correlation = corCompSymm(form = ~ 1 | subject_inf))
+    fixed <- as.numeric(Response) ~ Factor1
+    random_slope <- ~ 1 + Factor1 | subject_inf
+
+    # models with random slopes often do not converge: no error in this case
+    if (modeltype %in% c("lme.RIRS", "nlme.RIRS")) {
+      res <- try(fit_mixed_model(fixed, random_slope, dataA, modeltype), silent = TRUE)
     } else {
-      if (modeltype == "lme.RIRS") {
-        res <- try(lme(as.numeric(Response) ~ Factor1, random = ~ 1 + Factor1 | subject_inf, data = dataA, control = lmeControl(opt = "optim"), correlation = corCompSymm(form = ~ 1 | subject_inf)), silent = TRUE)
-      } else {
-        if (modeltype == "nlme.RIRS") {
-          res <- try(nlme(as.numeric(Response) ~ Factor1, random = ~ 1 + Factor1 | subject_inf, data = dataA, control = lmeControl(opt = "optim"), correlation = corCompSymm(form = ~ 1 | subject_inf)), silent = TRUE)
-        } else {
-          if (modeltype == "nlme.RI") {
-            res <- nlme(as.numeric(Response) ~ Factor1, random = ~ 1 | subject_inf, data = dataA, control = lmeControl(opt = "optim"), correlation = corCompSymm(form = ~ 1 | subject_inf))
-          }
-        }
-      }
+      res <- fit_mixed_model(fixed, random_slope, dataA, modeltype)
     }
 
     if (is(res, "try-error")) {
       return(list("mainpvalues" = NA, "posthoc" = NA))
     } else {
       anova_res <- anova(res)
-      num_rows <- dim(anova_res)
+
+      # p-value without the row of the intercept
       pvalues_factors <- data.frame(t(anova_res["p-value"][-c(1), ]))
 
       if (analysismode == "classification") {
@@ -320,7 +339,9 @@ diffexplmonewayanovarepeat <-
     }
   }
 
-# Two-way ANOVA for repeated measures (mixed model)
+# Two-way ANOVA for repeated measures (mixed model with Factor1, Factor2 and their interaction).
+# The random slope is for Factor2. modeltype: see fit_mixed_model().
+# Returns the p-values of the three terms and of all pairs of groups.
 diffexplmtwowayanovarepeat <-
   function(dataA, subject_inf, modeltype = "lme.RIRS", covar.matrix = NA) {
     dataA <- as.data.frame(dataA)
@@ -329,29 +350,13 @@ diffexplmtwowayanovarepeat <-
     dataA$Factor2 <- as.factor(dataA$Factor2)
 
     subject_inf <- as.vector(subject_inf)
-
-    Subject <- subject_inf
     dataA <- cbind(dataA, subject_inf)
 
-    if (modeltype == "lme.RI") {
-      # call the lme function from the nlme package; random intercept only model
-      res <- lme(as.numeric(Response) ~ Factor1 + Factor2 + Factor1 * Factor2, random = ~ 1 | subject_inf, data = dataA, control = lmeControl(opt = "optim"), correlation = corCompSymm(form = ~ 1 | subject_inf))
-    } else {
-      if (modeltype == "lme.RIRS") {
-        # call the lme function from the nlme package;random intercept and random slope model
-        res <- lme(as.numeric(Response) ~ Factor1 + Factor2 + Factor1 * Factor2, random = ~ 1 + Factor2 | subject_inf, data = dataA, control = lmeControl(opt = "optim"), correlation = corCompSymm(form = ~ 1 | subject_inf))
-      } else {
-        if (modeltype == "nlme.RIRS") {
-          # call the lme function from the nlme package;random intercept and random slope model
-          res <- nlme(as.numeric(Response) ~ Factor1 + Factor2 + Factor1 * Factor2, random = ~ 1 + Factor2 | subject_inf, data = dataA, control = lmeControl(opt = "optim"), correlation = corCompSymm(form = ~ 1 | subject_inf))
-        } else {
-          if (modeltype == "nlme.RI") {
-            # call the lme function from the nlme package; random intercept only model
-            res <- nlme(as.numeric(Response) ~ Factor1 + Factor2 + Factor1 * Factor2, random = ~ 1 | subject_inf, data = dataA, control = lmeControl(opt = "optim"), correlation = corCompSymm(form = ~ 1 | subject_inf))
-          }
-        }
-      }
-    }
+    # unlike in the one-way ANOVA, a model that does not converge is an error
+    res <- fit_mixed_model(
+      fixed = as.numeric(Response) ~ Factor1 + Factor2 + Factor1 * Factor2,
+      random_slope = ~ 1 + Factor2 | subject_inf, dataA = dataA, modeltype = modeltype
+    )
 
     if (is(res, "try-error")) {
       return(list("mainpvalues" = NA, "posthoc" = NA))
@@ -361,7 +366,7 @@ diffexplmtwowayanovarepeat <-
       # estimated marginal means for the post-hoc comparisons
       posthoc_pvalues <- pairwise_lme_pvalues(res, dataA, c("Factor1", "Factor2"))
 
-      num_rows <- dim(anova_res)
+      # p-values without the row of the intercept
       pvalues_factors <- data.frame(t(anova_res["p-value"][-c(1), ]))
 
       names(pvalues_factors) <- rownames(anova_res)[-c(1)]
@@ -370,51 +375,55 @@ diffexplmtwowayanovarepeat <-
     }
   }
 
-# Regression for all features with adjusted p-values
+# Linear or logistic regression for all features.
+# X: feature table with mz and time in columns 1 and 2. Y: outcome (column 1) and covariates.
+# Writes the tables <lmreg or logitreg>results.allfeatures.txt and ...results.selectedfeatures.txt.
+# Returns the table of all features, the selected features (adjusted p-value < fdrthresh and
+# p-value < pvalue.thresh) and their row numbers.
 runlmreg <-
-  function(X, Y, fdrmethod = "BH", fdrthresh = 0.05, pvalue.thresh = 0.05, logistic_reg = FALSE, poisson_reg = FALSE, robust.estimate = FALSE) {
+  function(X, Y, fdrmethod = "BH", fdrthresh = 0.05, pvalue.thresh = 0.05, logistic_reg = FALSE,
+           poisson_reg = FALSE, robust.estimate = FALSE) {
     old_options <- options(warn = -1)
     on.exit(options(old_options), add = TRUE)
-    data_m_fc <- X[, -c(1:2)]
 
+    data_m_fc <- X[, -c(1:2)]
     classlabels_response_mat <- Y
     data_m_fc_withfeats <- X
-
-    poisson_reg <- FALSE
     rm(X)
 
+    # the argument poisson_reg is not used
+    poisson_reg <- FALSE
+
+    # beginning of the names of the output files
     if (logistic_reg == FALSE) {
       fileheader <- "lmreg"
     } else {
       fileheader <- "logitreg"
     }
 
+    # ---- Fit one model per feature ----
+
     res1 <- apply(data_m_fc, 1, function(x) {
       xvec <- x
 
+      # column 1 = intensities of the feature, other columns = outcome and covariates
       data_mat_anova <- cbind(xvec, classlabels_response_mat)
-
       cnames <- colnames(data_mat_anova)
       cnames[1] <- "Response"
-
       colnames(data_mat_anova) <- cnames
 
-      anova_res <- diffexplmreg(dataA = data_mat_anova, logistic_reg = logistic_reg, poisson_reg = poisson_reg, robust.estimate = robust.estimate)
+      anova_res <- diffexplmreg(
+        dataA = data_mat_anova, logistic_reg = logistic_reg, poisson_reg = poisson_reg,
+        robust.estimate = robust.estimate
+      )
 
       return(anova_res)
     })
 
-    main_pval_mat <- {}
+    # ---- Table with the results of all features ----
 
-    posthoc_pval_mat <- {}
-    pvalues <- {}
-
-    all_inf_mat <- {}
-
+    # one row per feature: p-values, estimates, standard errors and test statistics of all variables
     all_inf_mat <- lapply(1:length(res1), function(i) {
-      main_pval_mat <- rbind(main_pval_mat, res1[[i]]$mainpvalues)
-      pvalues <- c(pvalues, res1[[i]]$mainpvalues[1])
-
       cur_pvals <- t(res1[[i]]$mainpvalues)
       cur_est <- t(res1[[i]]$estimates)
       cur_stderr <- t(res1[[i]]$stderr)
@@ -423,123 +432,89 @@ runlmreg <-
 
       return(cur_res)
     })
-
-    cur_pvals <- t(res1[[1]]$mainpvalues)
-
     all_inf_mat <- do.call(rbind, all_inf_mat)
 
+    # p-values of the outcome; 1 if the model could not be fitted
     pvalues <- all_inf_mat[, 1]
-
-    pvalues <- replace(pvalues, which(is.na(pvalues) == TRUE), 1)
+    pvalues <- replace(pvalues, which(is.na(pvalues)), 1)
     all_inf_mat[, 1] <- pvalues
 
-    cnames_1 <- c(paste("P.value_", colnames(cur_pvals), sep = ""), paste("Estimate_", colnames(cur_pvals), sep = ""), paste("StdError_var_", colnames(cur_pvals), sep = ""), paste("t-statistic_", colnames(cur_pvals), sep = ""))
+    # names of the variables, taken from the first model
+    cur_pvals <- t(res1[[1]]$mainpvalues)
+    cnames_1 <- c(
+      paste0("P.value_", colnames(cur_pvals)), paste0("Estimate_", colnames(cur_pvals)),
+      paste0("StdError_var_", colnames(cur_pvals)), paste0("t-statistic_", colnames(cur_pvals))
+    )
 
     data_allinf_withfeats <- cbind(all_inf_mat, data_m_fc_withfeats)
-
     colnames(data_allinf_withfeats) <- c(cnames_1, colnames(data_m_fc_withfeats))
 
-    if (fdrmethod == "BH") {
-      fdr_adjust_pvalue <- p.adjust(pvalues, method = "BH")
-    } else {
-      if (fdrmethod == "ST") {
-        fdr_adjust_pvalue <- storey_qvalues(pvalues)
-      } else {
-        if (fdrmethod == "Strimmer") {
-          pdf("fdrtool.pdf")
+    # ---- Adjust the p-values and select features ----
 
-          fdr_adjust_pvalue <- suppressWarnings(fdrtool(as.vector(pvalues), statistic = "pvalue", verbose = FALSE))
-          fdr_adjust_pvalue <- fdr_adjust_pvalue$qval
-          try(dev.off(), silent = TRUE)
-        } else {
-          if (fdrmethod == "none") {
-            fdr_adjust_pvalue <- p.adjust(pvalues, method = "none")
-          } else {
-            if (fdrmethod == "BY") {
-              fdr_adjust_pvalue <- p.adjust(pvalues, method = "BY")
-            } else {
-              if (fdrmethod == "bonferroni") {
-                fdr_adjust_pvalue <- p.adjust(pvalues, method = "bonferroni")
-              }
-            }
-          }
-        }
-      }
-    }
-
-    cnames_tab <- colnames(data_m_fc_withfeats)
-
+    fdr_adjust_pvalue <- adjust_pvalues(pvalues, fdrmethod)
     pvalues <- as.data.frame(pvalues)
+    sel.diffdrthresh <- fdr_adjust_pvalue < fdrthresh & pvalues < pvalue.thresh
 
-    final.pvalues <- pvalues
-
-    sel.diffdrthresh <- fdr_adjust_pvalue < fdrthresh & final.pvalues < pvalue.thresh
-
-    filename <- paste(fileheader, "results.allfeatures.txt", sep = "")
-
+    # new order of the columns: p-values, adjusted p-values, other statistics, feature table
     pval_columns <- grep(colnames(data_allinf_withfeats), pattern = "P.value")
-
     fdr_adjusted_pvalue <- get_fdr_adjusted_pvalue(data_matrix = data_allinf_withfeats, fdrmethod = fdrmethod)
+    data_allinf_withfeats <- cbind(
+      data_allinf_withfeats[, pval_columns], fdr_adjusted_pvalue,
+      data_allinf_withfeats[, -c(pval_columns)]
+    )
 
-    cnames_tab1 <- c(cnames_tab[pval_columns], colnames(fdr_adjusted_pvalue), cnames_tab[-pval_columns])
-    pval_columns <- grep(colnames(data_allinf_withfeats), pattern = "P.value")
+    # ---- Write the tables ----
 
-    fdr_adjusted_pvalue <- get_fdr_adjusted_pvalue(data_matrix = data_allinf_withfeats, fdrmethod = fdrmethod)
-
-    data_allinf_withfeats <- cbind(data_allinf_withfeats[, pval_columns], fdr_adjusted_pvalue, data_allinf_withfeats[, -c(pval_columns)])
-
-    cnames_tab1 <- c(cnames_tab[pval_columns], colnames(fdr_adjusted_pvalue), cnames_tab[-pval_columns])
-
+    filename <- paste0(fileheader, "results.allfeatures.txt")
     write.table(data_allinf_withfeats, file = filename, sep = "\t", row.names = FALSE)
-    filename <- paste(fileheader, "results.selectedfeatures.txt", sep = "")
 
+    filename <- paste0(fileheader, "results.selectedfeatures.txt")
     data_select_withfeats <- data_allinf_withfeats[sel.diffdrthresh, ]
-
     write.table(data_select_withfeats, file = filename, sep = "\t", row.names = FALSE)
 
-    cnames_tab <- colnames(data_m_fc_withfeats)
-
+    # new column names; the name of the variable is only added if there are several variables
     classlabels_response_mat <- as.data.frame(classlabels_response_mat)
-
     class_column_names <- colnames(classlabels_response_mat)
 
     if (ncol(classlabels_response_mat) > 1) {
       cnames_1 <- c(
-        paste("FDR.adjusted.P.value_", class_column_names, sep = ""), paste("P.value_", class_column_names, sep = ""),
-        paste("Estimate_", class_column_names, sep = ""), paste("StdError_", class_column_names, sep = ""),
-        paste("t-statistic_", class_column_names, sep = "")
+        paste0("FDR.adjusted.P.value_", class_column_names), paste0("P.value_", class_column_names),
+        paste0("Estimate_", class_column_names), paste0("StdError_", class_column_names),
+        paste0("t-statistic_", class_column_names)
       )
     } else {
-      cnames_1 <- c(
-        paste("FDR.adjusted.P.value", sep = ""), paste("P.value", sep = ""),
-        paste("Estimate", sep = ""), paste("StdError", sep = ""),
-        paste("t-statistic", sep = "")
-      )
+      cnames_1 <- c("FDR.adjusted.P.value", "P.value", "Estimate", "StdError", "t-statistic")
     }
+    colnames(data_allinf_withfeats) <- as.character(c(cnames_1, colnames(data_m_fc_withfeats)))
 
-    cnames_tab <- c(cnames_1, cnames_tab)
-
-    colnames(data_allinf_withfeats) <- as.character(cnames_tab)
-
+    # this replaces the file with the selected features by the table of all features
     write.table(data_allinf_withfeats, file = filename, sep = "\t", row.names = FALSE)
 
+    # row numbers of the selected features, sorted by column 2
     sel.diffdrthresh <- which(sel.diffdrthresh == TRUE)
     sel.diffdrthresh <- sel.diffdrthresh[order(data_allinf_withfeats[sel.diffdrthresh, 2])]
 
-    return(list("all" = data_allinf_withfeats, "selected" = data_select_withfeats, "selected.index" = sel.diffdrthresh))
+    return(list(
+      "all" = data_allinf_withfeats, "selected" = data_select_withfeats,
+      "selected.index" = sel.diffdrthresh
+    ))
   }
 
-# Logistic regression for all features
+# Logistic regression for all features, see runlmreg()
 runlogitreg <-
   function(X, Y, fdrmethod = "BH", fdrthresh = 0.05, pvalue.thresh = 0.05, robust.estimate = FALSE) {
     old_options <- options(warn = -1)
     on.exit(options(old_options), add = TRUE)
-    logistic_reg <- TRUE
-    res <- runlmreg(X = X, Y = Y, fdrmethod = fdrmethod, fdrthresh = fdrthresh, pvalue.thresh = pvalue.thresh, logistic_reg = TRUE, robust.estimate = robust.estimate)
+
+    res <- runlmreg(
+      X = X, Y = Y, fdrmethod = fdrmethod, fdrthresh = fdrthresh, pvalue.thresh = pvalue.thresh,
+      logistic_reg = TRUE, robust.estimate = robust.estimate
+    )
     return(res)
   }
 
-# Residual plots of a model
+# Diagnostic plots of a model: residuals and observed values against the fitted values, and a normal
+# Q-Q plot of the residuals
 check_model <-
   function(model.fit, dependent.var) {
     residuals <- resid(model.fit)
@@ -552,20 +527,20 @@ check_model <-
     qqline(residuals)
   }
 
-# One and two sample z-test
+# One and two sample z-test with known standard deviations (sigma.x, sigma.y).
+# Returns an object of the class htest, like t.test().
 z.test <-
   function(x, y = NULL, alternative = "two.sided", mu = 0, sigma.x = NULL,
            sigma.y = NULL, conf.level = 0.95) {
+    # ---- Check the arguments ----
     choices <- c("two.sided", "greater", "less")
     alt <- pmatch(alternative, choices)
     alternative <- choices[alt]
     if (length(alternative) > 1 || is_missing(alternative)) {
       stop("alternative must be one \"greater\", \"less\", \"two.sided\"")
     }
-    if (!missing(mu)) {
-      if (length(mu) != 1 || is_missing(mu)) {
-        stop("mu must be a single number")
-      }
+    if (!missing(mu) && (length(mu) != 1 || is_missing(mu))) {
+      stop("mu must be a single number")
     }
     if (is.null(sigma.x) && !is.null(x) && is.null(y)) {
       stop("You must enter the value for sigma.x")
@@ -573,17 +548,18 @@ z.test <-
     if (!is.null(y) && is.null(sigma.y) || is.null(sigma.x)) {
       stop("You must enter values for both sigma.x and sigma.y")
     }
-    if (!missing(conf.level)) {
-      if (length(conf.level) != 1 || is_missing(conf.level) || conf.level <
-        0 || conf.level > 1) {
-        stop("conf.level must be a number between 0 and 1")
-      }
+    if (!missing(conf.level) &&
+      (length(conf.level) != 1 || is_missing(conf.level) || conf.level < 0 || conf.level > 1)) {
+      stop("conf.level must be a number between 0 and 1")
     }
+    # names of the data for the printed result
     if (!is.null(y)) {
       dname <- paste(deparse(substitute(x)), "and", paste(deparse(substitute(y))))
     } else {
       dname <- deparse(substitute(x))
     }
+
+    # ---- Test statistic ----
     nx <- length(x)
     if (nx <= 2) {
       stop("not enough x observations")
@@ -607,6 +583,8 @@ z.test <-
       stderr <- sqrt(((sigma.x^2) / nx) + ((sigma.y^2) / ny))
       zobs <- (mx - my - mu) / stderr
     }
+
+    # ---- P-value and confidence interval ----
     if (alternative == "less") {
       pval <- stats::pnorm(zobs)
       cint <- c(NA, zobs * stderr + qnorm(conf.level) * stderr)
@@ -625,6 +603,8 @@ z.test <-
       )
     }
     cint <- cint + mu
+
+    # ---- Result ----
     names(zobs) <- "z"
     if (!is.null(y)) {
       names(mu) <- "difference in means"

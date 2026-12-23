@@ -1,28 +1,39 @@
 # Survival analysis
 
-# Selects features with Cox models (optionally LASSO) and draws survival curves
+# Cox proportional hazards models: one model with all features (survival curves) and one model for each
+# feature (survival curves, forest plot and diagnosis).
+# Xmat: feature table, first column = feature names, other columns = samples.
+# Ymat: sample ID, time, status (event), then optional covariates.
+# cox.glmnet = TRUE keeps only the features selected by a LASSO Cox model.
+# Returns one row per feature with coefficient, hazard ratio, standard error, z, p-value and 95% limits.
 get_survivalanalysis <-
-  function(Xmat, Ymat, GroupBy.variable = "sex", cox.glmnet = FALSE, newdevice = TRUE, plot.width = 8, plot.height = 8, KMplot = TRUE) {
+  function(Xmat, Ymat, GroupBy.variable = "sex", cox.glmnet = FALSE, newdevice = TRUE,
+           plot.width = 8, plot.height = 8, KMplot = TRUE) {
+    # ---- Join survival data and features ----
+
+    # one row per sample: sample ID (SID), then the features
     Xmat1 <- cbind(colnames(Xmat[, -c(1)]), t(Xmat[, -c(1)]))
     Xmat1 <- as.data.frame(Xmat1)
-    cnames <- colnames(Xmat1)
-    cnames[1] <- "SID"
-    colnames(Xmat1) <- cnames
-
-    cnames <- colnames(Ymat)
-    cnames[1] <- "SID"
-    cnames[2] <- "time"
-    cnames[3] <- "status"
-    colnames(Ymat) <- cnames
+    colnames(Xmat1)[1] <- "SID"
+    colnames(Ymat)[1:3] <- c("SID", "time", "status")
 
     sdata1 <- merge(Ymat, Xmat1, by = "SID")
 
+    # ---- Feature selection with LASSO ----
+
     if (cox.glmnet == TRUE) {
       check_installed("glmnet")
-      cox.cv.glmnet <- glmnet::cv.glmnet(x = data.matrix(sdata1[, -c(1:3)]), y = Surv(sdata1$time, sdata1$status), family = "cox", alpha = 1)
+      # find the best penalty (lambda) by cross-validation, then fit the model with it
+      cox.cv.glmnet <- glmnet::cv.glmnet(
+        x = data.matrix(sdata1[, -c(1:3)]), y = Surv(sdata1$time, sdata1$status),
+        family = "cox", alpha = 1
+      )
+      cox.glmnet.res <- glmnet::glmnet(
+        x = data.matrix(sdata1[, -c(1:3)]), y = Surv(sdata1$time, sdata1$status),
+        family = "cox", lambda = cox.cv.glmnet$lambda.min
+      )
 
-      cox.glmnet.res <- glmnet::glmnet(x = data.matrix(sdata1[, -c(1:3)]), y = Surv(sdata1$time, sdata1$status), family = "cox", lambda = cox.cv.glmnet$lambda.min)
-
+      # features with a non-zero coefficient
       select_feats <- which(abs(as.matrix(cox.glmnet.res$beta)) > 0)
 
       if (length(select_feats) < 1) {
@@ -32,124 +43,84 @@ get_survivalanalysis <-
       sdata1 <- merge(Ymat, Xmat2, by = "SID")
     }
 
-    plist <- list()
+    # ---- Survival curves of the model with all features ----
 
     if (newdevice == TRUE) {
       pdf("CPH_results.pdf", width = plot.width, height = plot.height)
     }
     if (KMplot == TRUE) {
+      fit <- coxph(Surv(time, status) ~ ., data = sdata1[, -c(1)])
       if (length(grep(colnames(sdata1), pattern = GroupBy.variable)) > 0) {
-        fit <- coxph(Surv(time, status) ~ ., data = sdata1[, -c(1)])
+        # one curve for each value of the grouping variable
         p <- get_survplot_adjustedcurve(fit,
           data = sdata1, variable = GroupBy.variable, L_ratio_test = FALSE, waldtest = FALSE,
           logrank = TRUE, concordance = FALSE, add.risk.table = TRUE, add.cumulative.events = FALSE
         )
       } else {
-        fit <- coxph(Surv(time, status) ~ ., data = sdata1[, -c(1)])
+        # one curve for all samples
         p <- get_survplot_adjustedcurve(fit,
           data = sdata1, method = "single", L_ratio_test = FALSE, waldtest = FALSE,
           logrank = FALSE, concordance = FALSE, add.risk.table = FALSE, add.cumulative.events = FALSE
         )
       }
 
-      text_val <- "Kaplan-Meier survival curve"
-
-      # Create a text grob
-      tgrob <- text_label(text_val, size = 16)
-      # Draw the text
-      plot_0 <- tgrob
-
-      print(arrange_plots(plot_0, p, ncol = 1, nrow = 2, heights = c(0.75, 5)))
+      plot_title <- text_label("Kaplan-Meier survival curve", size = 16)
+      print(arrange_plots(plot_title, p, ncol = 1, nrow = 2, heights = c(0.75, 5)))
     }
 
-    # run univariate analysis
-    res <- lapply((ncol(Ymat) + 1):ncol(sdata1), function(j) {
-      intensity <- as.numeric(as.character(sdata1[, c(j)]))
+    # ---- One model for each feature ----
 
+    res <- lapply((ncol(Ymat) + 1):ncol(sdata1), function(j) {
+      # values without any number are used as categories
+      intensity <- as.numeric(as.character(sdata1[, c(j)]))
       if (length(which(is.na(intensity) == FALSE)) < 1) {
         intensity <- as.factor(sdata1[, c(j)])
       }
-      sdata_temp <- cbind(Ymat[, -c(1)], intensity)
 
-      sdata_temp <- as.data.frame(sdata_temp)
+      # columns: time, status, the feature (with its name), other covariates
+      sdata_temp <- as.data.frame(cbind(Ymat[, -c(1)], intensity))
+      cnames_other <- colnames(sdata_temp)
+      cnames_other <- cnames_other[!(cnames_other %in% c("time", "status", "intensity"))]
+      sdata_temp <- sdata_temp[, c("time", "status", "intensity", cnames_other)]
+      colnames(sdata_temp)[colnames(sdata_temp) == "intensity"] <- colnames(sdata1)[j]
 
-      cnames_all <- colnames(sdata_temp)
-
-      cnames_other <- cnames_all[-which(cnames_all %in% c("time", "status", "intensity"))]
-
-      if (length(cnames_other) > 0) {
-        sdata_temp <- sdata_temp[, c("time", "status", "intensity", cnames_other)]
-      } else {
-        sdata_temp <- sdata_temp[, c("time", "status", "intensity")]
-      }
-
-      cnames_1 <- colnames(sdata_temp)
-
-      cnames_1[which(cnames_1 == "intensity")] <- colnames(sdata1)[j]
-      colnames(sdata_temp) <- cnames_1
-
+      # curves for each group if the grouping variable is in Ymat, otherwise one curve for all samples
       if (length(grep(colnames(Ymat), pattern = GroupBy.variable)) > 0) {
         KM.method <- "conditional"
-
-        res <- get_survivalanalysis_univariate(
-          sdata = sdata_temp, KMplot = TRUE, forestplot = TRUE, diagnosis = TRUE, maintitle = "",
-          KM.variable = GroupBy.variable,
-          KM.reference = NULL,
-          KM.method = KM.method,
-          KM.plottitle = "",
-          KM.xlab = "Time", KM.ylab = "Survival probability",
-          KM.size = 1, KM.xincrement = "auto", KM.yincrement = 0.25,
-          KM.concordance = TRUE, KM.rsquare = TRUE, KM.L_ratio_test = FALSE, KM.waldtest = FALSE, KM.logrank = TRUE,
-          KM.linecolor = "auto", KM.add.risk.table = TRUE, KM.add.cumulative.events = TRUE,
-          forest.xlab = "", forest.ylab = "Hazard Ratio (95% CI)", forest.sigcolor = "red",
-          diagnosis.covariate = NULL, diagnosis.type = "pha", cox.glmnet = FALSE, cv.glm.alpha = 1
-        )
-
-        text_val <- paste("Forest plot for variable: ", colnames(sdata1)[j], sep = "")
-
-        # Create a text grob
-        tgrob <- text_label(text_val, size = 16)
-        # Draw the text
-        plot_0 <- tgrob
-
-        print(arrange_plots(plot_0, res$plots[[2]],
-          ncol = 1, nrow = 2, heights = c(1, 5)
-        ))
+        title_text <- "Forest plot for variable: "
       } else {
         KM.method <- "single"
-
-        res <- get_survivalanalysis_univariate(
-          sdata = sdata_temp, KMplot = TRUE, forestplot = TRUE, diagnosis = TRUE, maintitle = "",
-          KM.variable = GroupBy.variable,
-          KM.reference = NULL,
-          KM.method = KM.method,
-          KM.plottitle = "",
-          KM.xlab = "Time", KM.ylab = "Survival probability",
-          KM.size = 1, KM.xincrement = "auto", KM.yincrement = 0.25,
-          KM.concordance = TRUE, KM.rsquare = TRUE, KM.L_ratio_test = FALSE, KM.waldtest = FALSE, KM.logrank = TRUE,
-          KM.linecolor = "auto", KM.add.risk.table = TRUE, KM.add.cumulative.events = TRUE,
-          forest.xlab = "", forest.ylab = "Hazard Ratio (95% CI)", forest.sigcolor = "red",
-          diagnosis.covariate = NULL, diagnosis.type = "pha", cox.glmnet = FALSE, cv.glm.alpha = 1
-        )
-
-        text_val <- paste("Forest plot for CPH model for variable: ", colnames(sdata1)[j], sep = "")
-
-        # Create a text grob
-        tgrob <- text_label(text_val, size = 16)
-        # Draw the text
-        plot_0 <- tgrob
-
-        print(arrange_plots(plot_0, res$plots[[2]],
-          ncol = 1, nrow = 2, heights = c(1, 5)
-        ))
+        title_text <- "Forest plot for CPH model for variable: "
       }
 
+      res <- get_survivalanalysis_univariate(
+        sdata = sdata_temp, KMplot = TRUE, forestplot = TRUE, diagnosis = TRUE, maintitle = "",
+        KM.variable = GroupBy.variable,
+        KM.reference = NULL,
+        KM.method = KM.method,
+        KM.plottitle = "",
+        KM.xlab = "Time", KM.ylab = "Survival probability",
+        KM.size = 1, KM.xincrement = "auto", KM.yincrement = 0.25,
+        KM.concordance = TRUE, KM.rsquare = TRUE, KM.L_ratio_test = FALSE, KM.waldtest = FALSE, KM.logrank = TRUE,
+        KM.linecolor = "auto", KM.add.risk.table = TRUE, KM.add.cumulative.events = TRUE,
+        forest.xlab = "", forest.ylab = "Hazard Ratio (95% CI)", forest.sigcolor = "red",
+        diagnosis.covariate = NULL, diagnosis.type = "pha", cox.glmnet = FALSE, cv.glm.alpha = 1
+      )
+
+      # the second plot is the forest plot
+      plot_title <- text_label(paste0(title_text, colnames(sdata1)[j]), size = 16)
+      print(arrange_plots(plot_title, res$plots[[2]], ncol = 1, nrow = 2, heights = c(1, 5)))
+
+      # element 7 of the summary is the table of the coefficients
       s1 <- summary(res$stats[[1]])
 
+      # coefficients and the 95% limits (hazard ratio -/+ 1.96 standard errors)
       resvec <- c(s1[[7]], s1[[7]][2] - 1.96 * s1[[7]][3], s1[[7]][2] + 1.96 * s1[[7]][3])
 
       return(resvec)
     })
+
+    # one table for all features
     res <- bind_results(res)
     rownames(res) <- colnames(sdata1)[c((ncol(Ymat) + 1):ncol(sdata1))]
     try(dev.off(), silent = TRUE)
@@ -157,7 +128,10 @@ get_survivalanalysis <-
     return(res)
   }
 
-# Cox model for one feature with diagnosis, forest plot and survival curves
+# Cox model for one feature with diagnosis, forest plot and survival curves.
+# sdata: time, status, the feature and optional covariates. The arguments KM.* are for the survival curves,
+# forest.* for the forest plot and diagnosis.* for get_diagnosis().
+# Returns a list with "stats" (fitted model, combined plots, diagnosis) and "plots" (the single plots).
 get_survivalanalysis_univariate <-
   function(sdata, KMplot = TRUE, forestplot = TRUE, diagnosis = TRUE, maintitle = "",
            KM.variable = NULL,
@@ -178,15 +152,16 @@ get_survivalanalysis_univariate <-
       outlist[[length(outlist) + 1]] <- fit
       names(outlist)[length(outlist)] <- "fitted_model"
 
+      # survival curves and forest plot
       plist <- list()
-
       if (KMplot == TRUE) {
         p <- get_survplot_adjustedcurve(fit,
           data = sdata, variable = KM.variable, reference = KM.reference, method = KM.method,
           plottitle = KM.plottitle, xlab = KM.xlab, ylab = KM.ylab, size = KM.size,
           xincrement = KM.xincrement, yincrement = KM.yincrement, concordance = KM.concordance,
           rsquare = KM.rsquare, L_ratio_test = KM.L_ratio_test, waldtest = KM.waldtest,
-          logrank = KM.logrank, linecolor = KM.linecolor, add.risk.table = KM.add.risk.table, add.cumulative.events = KM.add.cumulative.events
+          logrank = KM.logrank, linecolor = KM.linecolor, add.risk.table = KM.add.risk.table,
+          add.cumulative.events = KM.add.cumulative.events
         )
 
         plist[[length(plist) + 1]] <- p
@@ -198,6 +173,7 @@ get_survivalanalysis_univariate <-
         plist[[length(plist) + 1]] <- p
       }
 
+      # both plots side by side with a common title
       if (length(plist) != 0) {
         pcombine <- arrange_plots(plotlist = plist, ncol = 2)
         title <- text_label(maintitle, size = 16, face = "bold")
@@ -207,21 +183,31 @@ get_survivalanalysis_univariate <-
         names(outlist)[length(outlist)] <- "analysisplots"
       }
 
+      # check the assumptions of the model
       if (diagnosis == TRUE) {
-        pdiagnosis <- get_diagnosis(fit, data = sdata, covariate = diagnosis.covariate, type = diagnosis.type, maintitle = maintitle)
+        pdiagnosis <- get_diagnosis(fit,
+          data = sdata,
+          covariate = diagnosis.covariate, type = diagnosis.type,
+          maintitle = maintitle
+        )
 
         outlist[[length(outlist) + 1]] <- pdiagnosis
         names(outlist)[length(outlist)] <- "diagnosis"
       }
 
-      names(outlist)
       return(list("stats" = outlist, "plots" = plist))
     } else {
-      print("Error occured: There are something wrong in the first three columns. Please double check your input data and make sure there is no missing value and all numeric values.")
+      print(paste0(
+        "Error occured: There are something wrong in the first three columns. ",
+        "Please double check your input data and make sure there is no missing value and all numeric values."
+      ))
     }
   }
 
-# Checks of the assumptions of a Cox model (optional package survminer)
+# Checks of the assumptions of a Cox model (optional package survminer). type:
+#   "pha": proportional hazards (Schoenfeld residuals)
+#   "io": influential observations
+#   "nl": non-linear effect of a continuous covariate
 get_diagnosis <-
   function(fit, data, covariate = NULL, type = "pha", maintitle = "") {
     check_installed("survminer")
@@ -245,23 +231,35 @@ get_diagnosis <-
     )
 
     if (type == "pha") {
-      ## check the proportional hazards assumption for the Cox model
+      # check the proportional hazards assumption for the Cox model
       ptmp <- survminer::ggcoxzph(cox.zph(fit), ggtheme = custom_theme)
       p <- arrange_plots(plotlist = ptmp, ncol = 2)
-      note <- text_label("Notice: The proportional hazard assumption is supported by the non-significant p-value", color = "red")
+      note <- text_label(
+        "Notice: The proportional hazard assumption is supported by the non-significant p-value",
+        color = "red"
+      )
       title <- text_label(maintitle, size = 16, face = "bold")
       p <- arrange_plots(title, p, note, nrow = 3, heights = c(0.1, 1, 0.07))
     } else if (type == "io") {
-      ## check influential observations
-      p <- survminer::ggcoxdiagnostics(fit, type = "dfbeta", linear.predictions = FALSE, ggtheme = custom_theme, ylab = "Residuals", title = maintitle)
+      # check influential observations
+      p <- survminer::ggcoxdiagnostics(fit,
+        type = "dfbeta", linear.predictions = FALSE,
+        ggtheme = custom_theme, ylab = "Residuals", title = maintitle
+      )
     } else if (type == "nl" & !is.null(covariate)) {
-      ## check non linearity in relationship between the log hazard and the covariates
-      newfunction <- coxph(as.formula(paste(as.character(fit$call$formula)[2], "~", covariate, "+log(", covariate, ")+sqrt(", covariate, ")", sep = "")), data = indata)
+      # check non linearity in relationship between the log hazard and the covariates
+      model_formula <- paste0(
+        as.character(fit$call$formula)[2], "~", covariate, "+log(", covariate, ")+sqrt(", covariate, ")"
+      )
+      newfunction <- coxph(as.formula(model_formula), data = indata)
       p <- survminer::ggcoxfunctional(newfunction, data = indata)
       p <- arrange_plots(plotlist = p, ncol = 2)
       title <- text_label(maintitle, size = 16, face = "bold")
       p <- arrange_plots(title, p, nrow = 2, heights = c(0.1, 1))
     } else {
-      stop("This function only supports three types: 'pha', 'io' and 'nl'. If chossing 'nl', please make sure the covariate is continuous.")
+      stop(
+        "This function only supports three types: 'pha', 'io' and 'nl'. ",
+        "If chossing 'nl', please make sure the covariate is continuous."
+      )
     }
   }

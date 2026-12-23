@@ -1,8 +1,23 @@
 # Heatmaps with hierarchical clustering
 
-# Colors and options, then get_hca_child()
+# Colors of the groups from the argument of a plot function: a palette name, or a vector of colors.
+# The default argument lists all palettes; in this case the first one is used.
+choose_plot_colors <- function(option, alphacol) {
+  if (length(grep(option, pattern = "brewer.")) > 1) {
+    option <- option[1]
+  }
+  if (length(option) == 1) {
+    option <- get_hexcolors_for_palettes(color.palette = tolower(option), alpha.col = alphacol[1])
+  }
+  option
+}
+
+# Heatmap of a feature table (X or feature_table_file) with the groups of the samples (Y or
+# class_labels_file). Chooses the colors of the samples and calls get_hca_child(), which describes
+# the result.
 get_hca <-
-  function(feature_table_file = NA, parentoutput_dir, class_labels_file = NA, X = NA, Y = NA, heatmap.col.opt = "RdBu", cor.method = "spearman",
+  function(feature_table_file = NA, parentoutput_dir, class_labels_file = NA, X = NA, Y = NA,
+           heatmap.col.opt = "RdBu", cor.method = "spearman",
            is.data.znorm = FALSE, analysismode = "classification",
            sample.col.opt = c(
              "journal", "npg", "nejm", "jco", "lancet", "custom1", "brewer.RdYlBu", "brewer.RdBu", "brewer.PuOr",
@@ -11,456 +26,202 @@ get_hca <-
              "brewer.BuGn", "brewer.blues", "black", "grey65", "terrain", "rainbow", "heat", "topo"
            ),
            plots.width = 8, plots.height = 8, plots.res = 600, plots.type = "cairo", alphacol = 1, hca_type = "two-way",
-           newdevice = FALSE, input.type = "intensity", mainlab = "", cexRow = 0.5, cexCol = 0.5, plot.bycluster = FALSE, color.rows = TRUE,
-           similarity.matrix = "correlation", deepsplit = 4, minclustsize = 2, mergeCutHeight = 0.05, num_nodes = 2, alphabetical.order = FALSE,
+           newdevice = FALSE, input.type = "intensity", mainlab = "", cexRow = 0.5, cexCol = 0.5,
+           plot.bycluster = FALSE, color.rows = TRUE,
+           similarity.matrix = "correlation", deepsplit = 4, minclustsize = 2, mergeCutHeight = 0.05,
+           num_nodes = 2, alphabetical.order = FALSE,
            pairedanalysis = FALSE, cutree.method = c("dynamic", "default"), study.design = c(
              "multiclass", "onewayanova", "twowayanova", "onewayanovarepeat",
              "twowayanovarepeat"
            ), labRow.value = FALSE,
-           labCol.value = FALSE, power_val = 6, row.col.opt = "journal", show.silhouette = FALSE, cexLegend = 0.7, ylab_text = "", xlab_text = "") {
+           labCol.value = FALSE, power_val = 6, row.col.opt = "journal", show.silhouette = FALSE, cexLegend = 0.7,
+           ylab_text = "", xlab_text = "") {
     check_method_packages(similarity.matrix = similarity.matrix[1])
-    match_col.opt <- match(sample.col.opt, c(
-      "journal", "npg", "nejm", "jco", "lancet", "custom1", "brewer.RdYlBu", "brewer.RdBu", "brewer.PuOr", "brewer.PRGn", "brewer.PiYG", "brewer.BrBG",
-      "brewer.Set2", "brewer.Paired", "brewer.Dark2", "brewer.YlGnBu", "brewer.YlGn", "brewer.YlOrRd", "brewer.YlOrBr", "brewer.PuBuGn",
-      "brewer.PuRd", "brewer.PuBu",
-      "brewer.OrRd", "brewer.GnBu", "brewer.BuPu", "brewer.BuGn", "brewer.blues", "black", "grey65", "terrain", "rainbow", "heat", "topo"
-    ))
+    sample.col.opt <- choose_plot_colors(sample.col.opt, alphacol)
 
-    match_col.opt <- length(which(is.na(match_col.opt) == TRUE))
-
-    cutree.method <- cutree.method[1]
-
-    if (length(match_col.opt) < 1) {
-      sample.col.opt <- sample.col.opt[1]
-    } else {
-      if (length(grep(sample.col.opt, pattern = "brewer.")) > 1) {
-        sample.col.opt <- sample.col.opt[1]
-      }
-    }
-    if (length(sample.col.opt) == 1) {
-      sample.col.opt <- tolower(sample.col.opt)
-      sample.col.opt <- get_hexcolors_for_palettes(color.palette = sample.col.opt[1], alpha.col = alphacol[1])
-    }
-
-    h73 <- get_hca_child(
-      X = X, Y = Y, feature_table_file = feature_table_file, parentoutput_dir = parentoutput_dir, class_labels_file = class_labels_file, heatmap.col.opt = heatmap.col.opt, cor.method = cor.method, is.data.znorm = is.data.znorm, analysismode = analysismode,
-      sample.col.opt = sample.col.opt, plots.width = plots.width, plots.height = plots.height, plots.res = plots.res, plots.type = plots.type,
-      alphacol = alphacol, hca_type = hca_type, newdevice = newdevice, input.type = input.type, mainlab = mainlab, cexRow = cexRow,
-      cexCol = cexCol, plot.bycluster = plot.bycluster, color.rows = color.rows, similarity.matrix, deepsplit, minclustsize,
-      mergeCutHeight, num_nodes, alphabetical.order, pairedanalysis, cutree.method, study.design, labRow.value, labCol.value, power_val, row.col.opt,
-      show.silhouette, cexLegend, ylab_text, xlab_text
+    get_hca_child(
+      X = X, Y = Y, feature_table_file = feature_table_file, parentoutput_dir = parentoutput_dir,
+      class_labels_file = class_labels_file, heatmap.col.opt = heatmap.col.opt, cor.method = cor.method,
+      is.data.znorm = is.data.znorm, analysismode = analysismode, sample.col.opt = sample.col.opt,
+      plots.width = plots.width, plots.height = plots.height, plots.res = plots.res, plots.type = plots.type,
+      alphacol = alphacol, hca_type = hca_type, newdevice = newdevice, input.type = input.type, mainlab = mainlab,
+      cexRow = cexRow, cexCol = cexCol, plot.bycluster = plot.bycluster, color.rows = color.rows,
+      similarity.matrix = similarity.matrix, deepsplit = deepsplit, minclustsize = minclustsize,
+      mergeCutHeight = mergeCutHeight, num_nodes = num_nodes, alphabetical.order = alphabetical.order,
+      pairedanalysis = pairedanalysis, cutree.method = cutree.method[1], study.design = study.design,
+      labRow.value = labRow.value, labCol.value = labCol.value, power_val = power_val, row.col.opt = row.col.opt,
+      show.silhouette = show.silhouette, cexLegend = cexLegend, ylab_text = ylab_text, xlab_text = xlab_text
     )
-    return(h73)
   }
 
-# Clusters features and samples and draws one-way or two-way heatmaps
+# Hierarchical clustering with the topological overlap matrix (TOM) of WGCNA. The dendrogram is
+# drawn in a pdf file. Returns the tree and the distances (1 - TOM).
+cluster_by_overlap <- function(simmat, power, file) {
+  ADJdataOne <- WGCNA::adjacency.fromSimilarity(similarity = simmat, power = power)
+  TOM <- WGCNA::TOMsimilarity(ADJdataOne, TOMType = "signed")
+
+  # do not rename: the name of this variable is the label of the x axis in the pdf file
+  dissTOMCormat <- 1 - TOM
+  tree <- fastcluster::hclust(as.dist(dissTOMCormat), method = "complete")
+
+  pdf(file)
+  plot(tree, labels = F, main = "Dendrogram")
+  dev.off()
+  list(tree = tree, distances = dissTOMCormat)
+}
+
+# Clusters features and samples and draws a heatmap. hca_type:
+#   "two-way":                                 cluster features and samples
+#   "one-way", "oneway_features", "features":  cluster only the features
+#   "samples", "oneway_samples":               cluster only the samples
+#   other values:                              heatmap without clustering
+# Tables with the clusters are written to the folder "Tables". Returns a list with the heatmap
+# object, the clusters, the mean silhouette widths and the adjusted Rand index (agreement between
+# groups and clusters of the samples).
 get_hca_child <-
-  function(feature_table_file, parentoutput_dir, class_labels_file, X = NA, Y = NA, heatmap.col.opt = "RdBu", cor.method = "spearman", is.data.znorm = FALSE, analysismode = "classification",
+  function(feature_table_file, parentoutput_dir, class_labels_file, X = NA, Y = NA, heatmap.col.opt = "RdBu",
+           cor.method = "spearman", is.data.znorm = FALSE, analysismode = "classification",
            sample.col.opt = "rainbow", plots.width = 8, plots.height = 8, plots.res = 600, plots.type = "cairo", alphacol = 0.3,
            hca_type, newdevice = FALSE, input.type = "intensity", mainlab = "", cexRow = 0.5, cexCol = 0.5,
-           plot.bycluster = FALSE, color.rows = FALSE, similarity.matrix = "correlation", deepsplit = 2, minclustsize = 10, mergeCutHeight = 0.1,
-           num_nodes = 2, alphabetical.order = FALSE, pairedanalysis = FALSE, cutree.method = "halfheight", study.design = "multiclass", labRow.value = FALSE,
-           labCol.value = FALSE, power_val = 6, row.col.opt = "journal", show.silhouette = FALSE, cexLegend = 0.7, ylab_text = "", xlab_text = "") {
-    study.design <- study.design[1]
-    analysistype <- study.design
+           plot.bycluster = FALSE, color.rows = FALSE, similarity.matrix = "correlation", deepsplit = 2,
+           minclustsize = 10, mergeCutHeight = 0.1,
+           num_nodes = 2, alphabetical.order = FALSE, pairedanalysis = FALSE, cutree.method = "halfheight",
+           study.design = "multiclass", labRow.value = FALSE,
+           labCol.value = FALSE, power_val = 6, row.col.opt = "journal", show.silhouette = FALSE, cexLegend = 0.7,
+           ylab_text = "", xlab_text = "") {
+    analysistype <- study.design[1]
+
+    # ---- Feature table ----
 
     if (typeof(X) == "logical") {
       data_matrix <- read.table(feature_table_file, sep = "\t", header = TRUE, stringsAsFactors = FALSE, check.names = FALSE)
     } else {
       data_matrix <- X
-      rm(X)
     }
 
-    mycl_metabs <- {}
-    mycl_samples <- {}
-    cnames <- colnames(data_matrix)
-    cnames <- tolower(cnames)
-
-    check_names <- grep(cnames, pattern = "^name$")
-
-    if (length(check_names) > 0) {
-      if (check_names == 1) {
-        check_names1 <- grep(cnames, pattern = "^mz$")
-        check_names2 <- grep(cnames, pattern = "^time$")
-
-        if (length(check_names1) < 1 & length(check_names2) < 1) {
-          mz <- seq(1.00001, nrow(data_matrix) + 1, 1)
-          time <- seq(1.01, nrow(data_matrix) + 1, 1.00)
-          check_ind <- gregexpr(cnames, pattern = "^name$")
-          check_ind <- which(check_ind > 0)
-          data_matrix <- as.data.frame(data_matrix)
-
-          Name <- as.character(data_matrix[, check_ind])
-
-          data_matrix <- cbind(mz, time, data_matrix[, -check_ind])
-          names_with_mz_time <- cbind(Name, mz, time)
-
-          names_with_mz_time <- as.data.frame(names_with_mz_time)
-          data_matrix <- as.data.frame(data_matrix)
-
-          write.table(names_with_mz_time, file = "Name_mz_time_mapping.txt", sep = "\t", row.names = FALSE)
-
-          rownames(data_matrix) <- as.character(Name)
-        } else {
-          if (length(check_names1) > 0 & length(check_names2) > 0) {
-            check_ind <- gregexpr(cnames, pattern = "^name$")
-            check_ind <- which(check_ind > 0)
-            Name <- as.character(data_matrix[, check_ind])
-            data_matrix <- data_matrix[, -check_ind]
-            names_with_mz_time <- cbind(Name, data_matrix$mz, data_matrix$time)
-            colnames(names_with_mz_time) <- c("Name", "mz", "time")
-            names_with_mz_time <- as.data.frame(names_with_mz_time)
-            data_matrix <- as.data.frame
-            rownames(data_matrix) <- as.character(Name)
-            write.table(names_with_mz_time, file = "Name_mz_time_mapping.txt", sep = "\t", row.names = FALSE)
-          }
-        }
-      }
-    } else {
-      check_names1 <- grep(cnames[1], pattern = "^mz$")
-      check_names2 <- grep(cnames[2], pattern = "^time$")
-      if (length(check_names1) < 1 || length(check_names2) < 1) {
-        stop("Invalid feature table format. The format should be either Name in column A or mz and time in columns A and B. Please check example files.")
-      }
+    # columns 1 and 2 become mz and time; the names of the features become the row names
+    features <- split_name_column(data_matrix)
+    data_matrix <- features$table
+    if (!is.null(features$mapping)) {
+      rownames(data_matrix) <- features$mapping$Name
     }
 
     dir.create(parentoutput_dir, showWarnings = FALSE)
     setwd(parentoutput_dir)
-    col_metabs <- color.rows
-
-    data_m <- data_matrix[, -c(1:2)]
-
-    data_m <- as.matrix(data_m)
-
-    rownames(data_m) <- rownames(data_matrix)
-    col_samples <- TRUE
-
     suppressWarnings(dir.create("Tables", showWarnings = FALSE))
 
-    if (labRow.value == TRUE) {
-      labRow.value <- rownames(data_m)
-    } else {
-      labRow.value <- NA
-    }
+    # intensities: features in rows, samples in columns
+    data_m <- as.matrix(data_matrix[, -c(1:2)])
+    rownames(data_m) <- rownames(data_matrix)
 
-    if (labCol.value == TRUE) {
-      labCol.value <- colnames(data_m)
-    } else {
-      labCol.value <- NA
-    }
+    # labels of the heatmap; NA: no labels
+    labRow.value <- if (labRow.value == TRUE) rownames(data_m) else NA
+    labCol.value <- if (labCol.value == TRUE) colnames(data_m) else NA
+    hca.show.legend <- !is_missing(cexLegend)
 
-    if (is_missing(cexLegend)) {
-      hca.show.legend <- FALSE
-    } else {
-      hca.show.legend <- TRUE
-    }
+    # ---- Groups of the samples ----
 
-    if (typeof(Y) == "logical") {
-      if (!is_missing(class_labels_file)) {
-        classlabels <- read.table(class_labels_file, sep = "\t", header = TRUE)
-      } else {
-        classlabels <- rep("classA", dim(data_m)[2])
-        classlabels <- cbind(classlabels, classlabels)
-
-        col_samples <- FALSE
-      }
-    } else {
+    if (typeof(Y) != "logical") {
       classlabels <- Y
+    } else if (!is_missing(class_labels_file)) {
+      classlabels <- read.table(class_labels_file, sep = "\t", header = TRUE)
+    } else {
+      # no class labels: all samples are in one group
+      classlabels <- rep("classA", dim(data_m)[2])
+      classlabels <- cbind(classlabels, classlabels)
     }
 
-    classlabels_orig <- classlabels
-
-    if (analysistype == "twowayrepeat" | analysistype == "2wayrepeat" | analysistype == "onewayrepeat" | analysistype == "1wayrepeat") {
+    if (analysistype %in% c("twowayrepeat", "2wayrepeat", "onewayrepeat", "1wayrepeat")) {
       pairedanalysis <- TRUE
     }
 
-    if (dim(classlabels)[2] > 2) {
-      if (pairedanalysis == TRUE) {
-        paireddesign <- classlabels_orig[, 2]
-
-        classlabels_orig <- classlabels_orig[, -c(2)]
-
-        classlabels <- classlabels[, -c(2)]
-      }
-
-      if (dim(classlabels_orig)[2] > 2) {
-        if (analysistype == "twowayrepeat" | analysistype == "2wayrepeat" | analysistype == "twoway" | analysistype == "2way" | analysistype == "twowayanova" | analysistype == "twowayanovarepeat") {
-          classgroup <- paste(classlabels_orig[, 2], ":", classlabels_orig[, 3], sep = "")
-        } else {
-          classgroup <- classlabels_orig[, 2]
-        }
-      } else {
-        classgroup <- classlabels_orig[, 2]
-      }
-    } else {
-      classgroup <- classlabels_orig[, 2]
+    # repeated measurements: column 2 has the subject IDs
+    if (dim(classlabels)[2] > 2 && pairedanalysis == TRUE) {
+      classlabels <- classlabels[, -c(2)]
     }
-    classlabels[, 2] <- classgroup
 
+    # two-way designs: a group is a combination of the levels of both factors, e.g. "A:B"
+    two_factors <- dim(classlabels)[2] > 2 &&
+      analysistype %in% c("twowayrepeat", "2wayrepeat", "twoway", "2way", "twowayanova", "twowayanovarepeat")
+    classgroup <- if (two_factors) paste0(classlabels[, 2], ":", classlabels[, 3]) else classlabels[, 2]
+    classlabels[, 2] <- classgroup
     names(classgroup) <- classlabels[, 1]
 
     # keeps the class order same as in the input file; avoids arrangement by alphabetical order
     if (alphabetical.order == FALSE) {
-      classlabels[, 2] <- factor(classlabels[, 2], levels = unique(classlabels[, 2]))
+      classlabels[, 2] <- factor_in_order(classlabels[, 2])
     }
 
     class_labels_levels <- levels(as.factor(classlabels[, 2]))
     ordered_labels <- classlabels[, 2]
 
-    class_label_alphabets <- class_labels_levels
+    # ---- Colors of the samples and of the heatmap ----
 
-    # ---- Colors of the samples ----
-    if (sample.col.opt[1] == "default") {
-      col_vec <- c(
-        "#CC0000", "#AAC000", "blue", "mediumpurple4", "mediumpurple1", "blueviolet", "cornflowerblue", "cyan4", "skyblue",
-        "darkgreen", "seagreen1", "green", "yellow", "orange", "pink", "coral1", "palevioletred2",
-        "red", "saddlebrown", "brown", "brown3", "white", "darkgray", "aliceblue",
-        "aquamarine", "aquamarine3", "bisque", "burlywood1", "lavender", "khaki3", "black"
-      )
-    } else {
-      if (sample.col.opt[1] == "topo") {
-        col_vec <- topo.colors(length(class_labels_levels), alpha = alphacol)
-      } else {
-        if (sample.col.opt[1] == "heat") {
-          col_vec <- heat.colors(length(class_labels_levels), alpha = alphacol)
-        } else {
-          if (sample.col.opt[1] == "rainbow") {
-            col_vec <- rainbow(length(class_labels_levels), start = 0, end = alphacol)
-          } else {
-            if (sample.col.opt[1] == "terrain") {
-              col_vec <- cm.colors(length(class_labels_levels), alpha = alphacol)
-            } else {
-              if (sample.col.opt[1] == "colorblind") {
-                if (length(class_labels_levels) < 9) {
-                  col_vec <- c("#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "#E64B35FF", "grey57")
-                } else {
-                  col_vec <- c(
-                    "#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "#E64B35B2", "#4DBBD5B2", "#00A087B2", "#3C5488B2", "#F39B7FB2", "#8491B4B2", "#91D1C2B2", "#DC0000B2", "#7E6148B2",
-                    "#374E55B2", "#DF8F44B2", "#00A1D5B2", "#B24745B2", "#79AF97B2", "#6A6599B2", "#80796BB2", "#0073C2B2", "#EFC000B2", "#868686B2", "#CD534CB2", "#7AA6DCB2", "#003C67B2", "grey57"
-                  )
-                }
-              } else {
-                check_brewer <- grep(pattern = "brewer", x = sample.col.opt)
+    col_vec <- palette_colors(sample.col.opt, n_colors = length(class_labels_levels), alphacol = alphacol, custom = "ramp")
 
-                if (length(check_brewer) > 0) {
-                  sample.col.opt_temp <- gsub(x = sample.col.opt, pattern = "brewer.", replacement = "")
-                  col_vec <- colorRampPalette(brewer_palette(sample.col.opt_temp))(length(class_labels_levels))
-                } else {
-                  if (sample.col.opt[1] == "journal") {
-                    col_vec <- c(
-                      "#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "#E64B35FF", "#3C5488FF", "#F39B7FFF",
-                      "#8491B4FF", "#91D1C2FF", "#DC0000FF", "#B09C85FF", "#5F559BFF",
-                      "#808180FF", "#20854EFF", "#FFDC91FF", "#B24745FF",
-                      "#374E55FF", "#8F7700FF", "#5050FFFF", "#6BD76BFF",
-                      "#E64B3519", "#4DBBD519", "#631879E5", "grey75"
-                    )
-                    if (length(class_labels_levels) < 8) {
-                      col_vec <- c("#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "grey75")
-                    } else {
-                      if (length(class_labels_levels) <= 28) {
-                        col_vec <- c(
-                          "#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "#E64B35FF", "#3C5488FF", "#F39B7FFF",
-                          "#8491B4FF", "#91D1C2FF", "#DC0000FF", "#B09C85FF", "#5F559BFF",
-                          "#808180FF", "#20854EFF", "#FFDC91FF", "#B24745FF",
-                          "#374E55FF", "#8F7700FF", "#5050FFFF", "#6BD76BFF", "#8BD76BFF",
-                          "#E64B3519", "#9DBBD0FF", "#631879E5", "#666666", "grey75"
-                        )
-                      } else {
-                        colfunc <- colorRampPalette(c("#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "grey75"))
-                        col_vec <- colfunc(length(class_labels_levels))
-
-                        col_vec <- col_vec[sample(col_vec)]
-                      }
-                    }
-                  } else {
-                    if (length(sample.col.opt) == 1) {
-                      col_vec <- rep(sample.col.opt, length(class_labels_levels))
-                    } else {
-                      if (length(sample.col.opt) >= length(class_labels_levels)) {
-                        col_vec <- sample.col.opt
-                        col_vec <- rep(col_vec, length(class_labels_levels))
-                      } else {
-                        colfunc <- colorRampPalette(sample.col.opt)
-                        col_vec <- colfunc(length(class_labels_levels))
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-    col_samples <- FALSE
-
-    if (analysismode == "classification") {
-      sampleclass <- {}
+    # the color bar with the groups is only drawn for classification
+    col_samples <- analysismode == "classification"
+    if (col_samples) {
       patientcolors <- rep("green", nrow(classlabels))
       classlabels <- as.data.frame(classlabels)
-      f <- factor(classlabels[, 1])
-
-      col_samples <- TRUE
       for (c in 1:length(class_labels_levels)) {
-        num_samps_group_cur <- length(which(ordered_labels == class_labels_levels[c]))
-
-        sampleclass <- c(sampleclass, rep(paste("Class", class_label_alphabets[c], sep = ""), num_samps_group_cur))
-
         patientcolors[which(ordered_labels == class_labels_levels[c])] <- col_vec[c]
       }
     }
 
-    # ---- Colors of the heatmap ----
-    if (heatmap.col.opt[1] == "RdBu") {
-      heatmap.col.opt <- "redblue"
+    heatmap_cols <- heatmap_palette(heatmap.col.opt)
+
+    # ---- Clustering of features and samples ----
+
+    # Clusters of a tree with the dynamic tree cut; clusters of variables (columns of `variables`)
+    # with similar profiles are merged. The clusters are kept if merging is not possible.
+    find_clusters <- function(tree, distances, variables, pamStage = FALSE) {
+      clusters <- cutreeDynamic(tree,
+        distM = distances, deepSplit = deepsplit, method = "hybrid", minClusterSize = minclustsize,
+        pamRespectsDendro = FALSE, pamStage = pamStage, verbose = 0
+      )
+      merged <- try(merge_close_clusters(variables, clusters, mergeCutHeight), silent = TRUE)
+      if (is(merged, "try-error")) clusters else merged
     }
 
-    heatmap_cols <- colorRampPalette(brewer.pal(10, "RdBu"))(256)
-    heatmap_cols <- rev(heatmap_cols)
-
-    if (heatmap.col.opt[1] == "topo") {
-      heatmap_cols <- topo.colors(256)
-      heatmap_cols <- rev(heatmap_cols)
-    } else {
-      if (heatmap.col.opt[1] == "heat") {
-        heatmap_cols <- heat.colors(256)
-        heatmap_cols <- rev(heatmap_cols)
-      } else {
-        if (heatmap.col.opt[1] == "yellowblue") {
-          heatmap_cols <- colorRampPalette(c("yellow", "blue"))(256)
-          heatmap_cols <- rev(heatmap_cols)
-        } else {
-          if (heatmap.col.opt[1] == "redblue") {
-            heatmap_cols <- colorRampPalette(brewer.pal(10, "RdBu"))(256)
-            heatmap_cols <- rev(heatmap_cols)
-          } else {
-            if (heatmap.col.opt[1] == "redyellowgreen") {
-              heatmap_cols <- colorRampPalette(c("red", "yellow", "green"))(n = 299)
-              heatmap_cols <- rev(heatmap_cols)
-            } else {
-              if (heatmap.col.opt[1] == "yellowwhiteblue") {
-                heatmap_cols <- colorRampPalette(c("yellow2", "white", "blue"))(256)
-                heatmap_cols <- rev(heatmap_cols)
-              } else {
-                if (heatmap.col.opt[1] == "redwhiteblue") {
-                  heatmap_cols <- colorRampPalette(c("red", "white", "blue"))(256)
-                  heatmap_cols <- rev(heatmap_cols)
-                } else {
-                  if (length(grep(heatmap.col.opt, pattern = "brewer.")) > 0) {
-                    heatmap.col.opt <- gsub(heatmap.col.opt, pattern = "brewer.", replacement = "")
-
-                    heatmap_cols <- colorRampPalette(brewer_palette(heatmap.col.opt))(256)
-                    heatmap_cols <- rev(heatmap_cols)
-                  } else {
-                    if (heatmap.col.opt[1] == "bluered") {
-                      heatmap_cols <- colorRampPalette(brewer.pal(10, "RdBu"))(256)
-                    } else {
-                      if (heatmap.col.opt[1] == "blueorange") {
-                        heatmap_cols <- colorRampPalette(c("orange", "blue"))(256)
-                      } else {
-                        if (heatmap.col.opt[1] == "orangeblue") {
-                          heatmap_cols <- colorRampPalette(c("orange", "blue"))(256)
-                          heatmap_cols <- rev(heatmap_cols)
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-
-    col_vec2 <- topo.colors(255, alpha = alphacol)
-
-    # ---- Similarity matrix, clustering and cutting of the trees ----
+    # hr, mycl_metabs, s2.metab: tree, clusters and silhouette widths of the features (rows)
+    # hc, mycl_samples, s1.samp: the same for the samples (columns)
     if (input.type == "intensity") {
       if (similarity.matrix == "TOM") {
+        # features
         simmat <- cor(t(data_m), method = cor.method, use = "p")
         write.table(simmat, file = "Tables/pairwisecorrelation_selectedfeatures.txt", sep = "\t", row.names = TRUE)
 
+        # soft threshold of WGCNA (power of the correlations); 6 if it can not be estimated
         if (is_missing(power_val)) {
           powers <- c(c(1:10), seq(from = 12, to = 20, by = 2))
-
-          sft <- try(WGCNA::pickSoftThreshold.fromSimilarity(similarity = simmat, powerVector = powers, verbose = 0), silent = TRUE)
-
-          if (is(sft, "try-error")) {
-            power_val <- 6
-          } else {
-            power_val <- sft$powerEstimate
-          }
-          if (is_missing(power_val)) {
-            power_val <- 6
-          }
-        } else {
+          sft <- try(
+            WGCNA::pickSoftThreshold.fromSimilarity(similarity = simmat, powerVector = powers, verbose = 0),
+            silent = TRUE
+          )
+          power_val <- if (is(sft, "try-error")) NA else sft$powerEstimate
           if (is_missing(power_val)) {
             power_val <- 6
           }
         }
 
-        ADJdataOne <- WGCNA::adjacency.fromSimilarity(similarity = simmat, power = power_val)
+        overlap <- cluster_by_overlap(simmat, power_val, "metabplot.pdf")
+        hr <- overlap$tree
+        mycl_metabs <- find_clusters(hr, overlap$distances, t(data_m), pamStage = TRUE)
+        s2.metab <- silhouette(mycl_metabs, dmatrix = overlap$distances)
 
-        TOM <- WGCNA::TOMsimilarity(ADJdataOne, TOMType = "signed") # specify network type
-        dissTOMCormat <- 1 - TOM
-        hr <- fastcluster::hclust(as.dist(dissTOMCormat), method = "complete")
-
-        pdf("metabplot.pdf")
-        plot(hr, labels = F, main = "Dendrogram")
-        dev.off()
-
-        mycl_metabs <- cutreeDynamic(hr, distM = dissTOMCormat, deepSplit = deepsplit, minClusterSize = minclustsize, pamRespectsDendro = FALSE, pamStage = TRUE, verbose = 0)
-
-        # merge similar clusters; keep the clusters if this is not possible
-        merged <- try(merge_close_clusters(t(data_m), mycl_metabs, mergeCutHeight), silent = TRUE)
-        if (!is(merged, "try-error")) mycl_metabs <- merged
-
-        s2.metab <- silhouette(mycl_metabs, dmatrix = dissTOMCormat)
-
+        # samples
         simmat <- cor((data_m), method = cor.method, use = "p")
-
         write.table(simmat, file = "Tables/pairwisecorrelation_samples.txt", sep = "\t", row.names = TRUE)
 
-        if (is_missing(power_val)) {
-          powers <- c(c(1:10), seq(from = 12, to = 20, by = 2))
-
-          sft <- try(WGCNA::pickSoftThreshold.fromSimilarity(similarity = simmat, powerVector = powers, verbose = 0), silent = TRUE)
-
-          if (is(sft, "try-error")) {
-            power_val <- 6
-          } else {
-            power_val <- sft$powerEstimate
-          }
-          if (is_missing(power_val)) {
-            power_val <- 6
-          }
-        } else {
-          if (is_missing(power_val)) {
-            power_val <- 6
-          }
-        }
-
-        ADJdataOne <- WGCNA::adjacency.fromSimilarity(similarity = simmat, power = power_val)
-
-        TOM <- WGCNA::TOMsimilarity(ADJdataOne, TOMType = "signed") # specify network type
-        dissTOMCormat <- 1 - TOM
-        hc <- fastcluster::hclust(as.dist(dissTOMCormat), method = "complete")
-
-        pdf("sampleplot.pdf")
-        plot(hc, labels = F, main = "Dendrogram")
-        dev.off()
-
-        mycl_samples <- cutreeDynamic(hc, distM = dissTOMCormat, deepSplit = deepsplit, minClusterSize = minclustsize, pamRespectsDendro = FALSE, pamStage = FALSE, verbose = 0)
-
-        merged <- try(merge_close_clusters(data_m, mycl_samples, mergeCutHeight), silent = TRUE)
-        if (!is(merged, "try-error")) mycl_samples <- merged
-
-        s1.samp <- silhouette(mycl_samples, dmatrix = dissTOMCormat)
+        overlap <- cluster_by_overlap(simmat, power_val, "sampleplot.pdf")
+        hc <- overlap$tree
+        mycl_samples <- find_clusters(hc, overlap$distances, data_m)
+        s1.samp <- silhouette(mycl_samples, dmatrix = overlap$distances)
       } else {
+        # distance = 1 - correlation, for samples (c: columns) and features (r: rows)
         simmat <- cor(data_m, method = cor.method, use = "pairwise.complete.obs")
         distc_m <- 1 - simmat
-
         write.table(simmat, file = "Tables/pairwisecorrelation_samples.txt", sep = "\t", row.names = TRUE)
 
         simmat <- cor(t(data_m), method = cor.method, use = "pairwise.complete.obs")
@@ -472,24 +233,16 @@ get_hca_child <-
 
         if (cutree.method == "dynamic") {
           hc <- fastcluster::hclust(distc, method = "complete")
-
-          mycl_samples <- cutreeDynamic(hc, distM = distc_m, deepSplit = deepsplit, method = "hybrid", minClusterSize = minclustsize, pamRespectsDendro = FALSE, pamStage = FALSE, verbose = 0)
-
-          merged <- try(merge_close_clusters(data_m, mycl_samples, mergeCutHeight), silent = TRUE)
-          if (!is(merged, "try-error")) mycl_samples <- merged
+          mycl_samples <- find_clusters(hc, distc_m, data_m)
           names(mycl_samples) <- hc$labels
+
           hr <- fastcluster::hclust(distr, method = "complete")
-
-          mycl_metabs <- cutreeDynamic(hr, distM = distr_m, deepSplit = deepsplit, method = "hybrid", minClusterSize = minclustsize, pamRespectsDendro = FALSE, pamStage = FALSE, verbose = 0)
-
-          merged <- try(merge_close_clusters(t(data_m), mycl_metabs, mergeCutHeight), silent = TRUE)
-          if (!is(merged, "try-error")) mycl_metabs <- merged
-
+          mycl_metabs <- find_clusters(hr, distr_m, t(data_m))
           names(mycl_metabs) <- hr$labels
         } else {
+          # cut the trees at half of their height
           hc <- try(hclust(distc), silent = TRUE)
           hr <- try(hclust(distr), silent = TRUE)
-
           mycl_samples <- cutree(hc, h = max(hc$height) / 2)
           mycl_metabs <- cutree(hr, h = max(hr$height) / 2)
         }
@@ -497,9 +250,11 @@ get_hca_child <-
         s1.samp <- silhouette(mycl_samples, distc)
         s2.metab <- silhouette(mycl_metabs, distr)
       }
-    } else {
     }
 
+    # ---- Quality of the clusters ----
+
+    # mean silhouette width; it is missing (NA) if there is only one cluster
     if (!is_missing(s1.samp)) {
       s1.samp <- round(mean(s1.samp[, 3], na.rm = TRUE), 2)
     }
@@ -507,733 +262,158 @@ get_hca_child <-
       s2.metab <- try(round(mean(s2.metab[, 3], na.rm = TRUE), 2), silent = TRUE)
     }
 
-    classgroup_levels <- levels(as.factor(classgroup))
-
+    # agreement between the groups and the clusters of the samples
     classgroup <- as.data.frame(classgroup)
     colnames(classgroup) <- "factor_levels"
-
-    class_df <- data.frame(
-      factor_levels = classgroup_levels,
-      Class = seq(1, length(classgroup_levels)),
-      stringsAsFactors = FALSE
-    )
-
-    dt3 <- merge(classgroup, class_df, by = "factor_levels", all.x = TRUE)
-
     ari_val <- try(round(adjusted_rand_index(classgroup[, 1], mycl_samples), 2), silent = TRUE)
-
-    if (show.silhouette == FALSE) {
-      mainlab1 <- ""
-    } else {
-      mainlab1 <- ""
-    }
-
-    sample.col.opt <- row.col.opt
 
     if (is(hr, "try-error") || is(hc, "try-error")) {
       print("Hierarchical clustering can not be performed. ")
     } else {
-      heatmap_file <- paste("heatmap.jpeg", sep = "")
+      # ---- Heatmap ----
+
+      # Heatmap with the legend of the groups on the right side. Row_tree and col_tree are
+      # dendrograms, or NULL to keep the order of the table. row_colors are the colors of the
+      # feature clusters, or NA.
+      draw_heatmap <- function(row_tree, col_tree, dendrogram, row_colors = NA) {
+        # keep 10% of the width for the legend
+        par(omd = c(0, 0.9, 0, 1), cex.main = 0.7)
+
+        # the color bars are left out if there are no colors
+        side_colors <- list()
+        if (!is_missing(row_colors)) side_colors$RowSideColors <- row_colors
+        if (col_samples) side_colors$ColSideColors <- patientcolors
+
+        settings <- list(
+          x = data_m, Rowv = row_tree, Colv = col_tree, dendrogram = dendrogram, col = heatmap_cols,
+          scale = if (is.data.znorm == FALSE) "row" else "none",
+          key = TRUE, symkey = FALSE, density.info = "none", trace = "none", cexRow = cexRow, cexCol = cexCol,
+          xlab = xlab_text, ylab = ylab_text, main = "", labRow = labRow.value, labCol = labCol.value, cex.main = 0.8
+        )
+        h73 <- do.call("heatmap.2", c(settings, side_colors))
+
+        if (hca.show.legend) {
+          legend(par("usr")[2], par("usr")[4],
+            bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)),
+            pt.cex = 0.8, title = "Class", cex = cexLegend
+          )
+        }
+        h73
+      }
+
+      # Colors of the clusters of features or samples
+      get_cluster_colors <- function(clusters) {
+        cluster_palette(row.col.opt,
+          n_colors = length(unique(clusters)), alphacol = alphacol, n_groups = length(class_labels_levels)
+        )
+      }
 
       if (newdevice == TRUE) {
-        png(heatmap_file, width = plots.width, height = plots.height, res = plots.res, type = plots.type, units = "in")
+        png("heatmap.jpeg", width = plots.width, height = plots.height, res = plots.res, type = plots.type, units = "in")
       }
 
-      # ---- Two-way heatmap ----
       if (hca_type == "two-way") {
-        if (col_metabs == TRUE) {
-          col_vec2 <- rainbow(length(unique(mycl_metabs)), alpha = alphacol)
+        # clusters of features and samples
+        rowcolors <- NA
+        if (color.rows == TRUE) {
+          # The result is not used here, but the call has to stay: with more than 28 groups, the
+          # "journal" palette draws random numbers, and later random numbers would change.
+          get_cluster_colors(mycl_metabs)
 
-          if (sample.col.opt[1] == "topo") {
-            col_vec2 <- topo.colors(length(unique(mycl_metabs)), alpha = alphacol)
-          } else {
-            if (sample.col.opt[1] == "heat") {
-              col_vec2 <- heat.colors(length(unique(mycl_metabs)), alpha = alphacol)
-            } else {
-              if (sample.col.opt[1] == "rainbow") {
-                col_vec2 <- rainbow(length(unique(mycl_metabs)), start = 0, end = alphacol)
-              } else {
-                if (sample.col.opt[1] == "terrain") {
-                  col_vec2 <- cm.colors(length(unique(mycl_metabs)), alpha = alphacol)
-                } else {
-                  if (sample.col.opt[1] == "colorblind") {
-                    if (length(unique(mycl_metabs)) < 9) {
-                      col_vec2 <- c("#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "#E64B35B2", "grey57")
-                    } else {
-                      col_vec2 <- c(
-                        "#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "#E64B35B2", "#4DBBD5B2", "#00A087B2", "#3C5488B2", "#F39B7FB2", "#8491B4B2", "#91D1C2B2", "#DC0000B2", "#7E6148B2",
-                        "#374E55B2", "#DF8F44B2", "#00A1D5B2", "#B24745B2", "#79AF97B2", "#6A6599B2", "#80796BB2", "#0073C2B2", "#EFC000B2", "#868686B2", "#CD534CB2", "#7AA6DCB2", "#003C67B2", "grey57"
-                      )
-                    }
-                  } else {
-                    check_brewer <- grep(pattern = "brewer", x = sample.col.opt)
-
-                    if (length(check_brewer) > 0) {
-                      sample.col.opt_temp <- gsub(x = sample.col.opt, pattern = "brewer.", replacement = "")
-                      col_vec2 <- colorRampPalette(brewer_palette(sample.col.opt_temp))(length(unique(mycl_metabs)))
-                    } else {
-                      if (sample.col.opt[1] == "journal") {
-                        col_vec2 <- c(
-                          "#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "#E64B35FF", "#3C5488FF", "#F39B7FFF",
-                          "#8491B4FF", "#91D1C2FF", "#DC0000FF", "#B09C85FF", "#5F559BFF",
-                          "#808180FF", "#20854EFF", "#FFDC91FF", "#B24745FF",
-                          "#374E55FF", "#8F7700FF", "#5050FFFF", "#6BD76BFF",
-                          "#E64B3519", "#4DBBD519", "#631879E5", "grey75"
-                        )
-                        if (length(class_labels_levels) < 8) {
-                          col_vec2 <- c("#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "grey75")
-                        } else {
-                          if (length(class_labels_levels) <= 28) {
-                            col_vec2 <- c(
-                              "#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "#E64B35FF", "#3C5488FF", "#F39B7FFF",
-                              "#8491B4FF", "#91D1C2FF", "#DC0000FF", "#B09C85FF", "#5F559BFF",
-                              "#808180FF", "#20854EFF", "#FFDC91FF", "#B24745FF",
-                              "#374E55FF", "#8F7700FF", "#5050FFFF", "#6BD76BFF", "#8BD76BFF",
-                              "#E64B3519", "#9DBBD0FF", "#631879E5", "#666666", "grey75"
-                            )
-                          } else {
-                            colfunc <- colorRampPalette(c("#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "grey75"))
-                            col_vec <- colfunc(length(class_labels_levels))
-
-                            col_vec2 <- col_vec[sample(col_vec)]
-                          }
-                        }
-                      } else {
-                        col_vec2 <- sample.col.opt
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-
+          # no color bar for 100 or more clusters
           if (length(unique(mycl_metabs)) < 100) {
-            col_vec2 <- cluster_colors(length(mycl_metabs))
+            bar_colors <- cluster_colors(length(mycl_metabs))
+            bar_colors <- bar_colors[!grepl("white$|^ivory|^black", bar_colors)]
 
-            if (length(grep(col_vec2, pattern = "white$")) > 0) {
-              col_vec2 <- col_vec2[-grep(col_vec2, pattern = "white$")]
-            }
-
-            if (length(grep(col_vec2, pattern = "^ivory")) > 0) {
-              col_vec2 <- col_vec2[-grep(col_vec2, pattern = "^ivory")]
-            }
-
-            if (length(grep(col_vec2, pattern = "^black")) > 0) {
-              col_vec2 <- col_vec2[-grep(col_vec2, pattern = "^black")]
-            }
-
+            # features that are in no cluster have the label 0
             if (min(as.numeric(mycl_metabs), na.rm = TRUE) == 0) {
-              rowcolors <- col_vec2[as.numeric(mycl_metabs) + 1]
+              rowcolors <- bar_colors[as.numeric(mycl_metabs) + 1]
             } else {
-              rowcolors <- col_vec2[as.numeric(mycl_metabs)]
+              rowcolors <- bar_colors[as.numeric(mycl_metabs)]
             }
-          } else {
-            rowcolors <- NA
           }
-        } else {
-          rowcolors <- NA
         }
 
+        # color the samples by cluster instead of by group
         if (plot.bycluster == TRUE) {
-          if (sample.col.opt[1] == "topo") {
-            col_vec2 <- topo.colors(length(unique(mycl_samples)), alpha = alphacol)
-          } else {
-            if (sample.col.opt[1] == "heat") {
-              col_vec2 <- heat.colors(length(unique(mycl_samples)), alpha = alphacol)
-            } else {
-              if (sample.col.opt[1] == "rainbow") {
-                col_vec2 <- rainbow(length(unique(mycl_samples)), start = 0, end = alphacol)
-              } else {
-                if (sample.col.opt[1] == "terrain") {
-                  col_vec2 <- cm.colors(length(unique(mycl_samples)), alpha = alphacol)
-                } else {
-                  if (sample.col.opt[1] == "colorblind") {
-                    if (length(unique(mycl_samples)) < 9) {
-                      col_vec2 <- c("#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "#E64B35B2", "grey57")
-                    } else {
-                      col_vec2 <- c(
-                        "#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "#E64B35B2", "#4DBBD5B2", "#00A087B2", "#3C5488B2", "#F39B7FB2", "#8491B4B2", "#91D1C2B2", "#DC0000B2", "#7E6148B2",
-                        "#374E55B2", "#DF8F44B2", "#00A1D5B2", "#B24745B2", "#79AF97B2", "#6A6599B2", "#80796BB2", "#0073C2B2", "#EFC000B2", "#868686B2", "#CD534CB2", "#7AA6DCB2", "#003C67B2", "grey57"
-                      )
-                    }
-                  } else {
-                    check_brewer <- grep(pattern = "brewer", x = sample.col.opt)
-
-                    if (length(check_brewer) > 0) {
-                      sample.col.opt_temp <- gsub(x = sample.col.opt, pattern = "brewer.", replacement = "")
-
-                      col_vec2 <- colorRampPalette(brewer_palette(sample.col.opt_temp))(length(unique(mycl_samples)))
-                    } else {
-                      if (sample.col.opt[1] == "journal") {
-                        col_vec2 <- c(
-                          "#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "#E64B35FF", "#3C5488FF", "#F39B7FFF",
-                          "#8491B4FF", "#91D1C2FF", "#DC0000FF", "#B09C85FF", "#5F559BFF",
-                          "#808180FF", "#20854EFF", "#FFDC91FF", "#B24745FF",
-                          "#374E55FF", "#8F7700FF", "#5050FFFF", "#6BD76BFF",
-                          "#E64B3519", "#4DBBD519", "#631879E5", "grey75"
-                        )
-                        if (length(class_labels_levels) < 8) {
-                          col_vec2 <- c("#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "grey75")
-                        } else {
-                          if (length(class_labels_levels) <= 28) {
-                            col_vec2 <- c(
-                              "#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "#E64B35FF", "#3C5488FF", "#F39B7FFF",
-                              "#8491B4FF", "#91D1C2FF", "#DC0000FF", "#B09C85FF", "#5F559BFF",
-                              "#808180FF", "#20854EFF", "#FFDC91FF", "#B24745FF",
-                              "#374E55FF", "#8F7700FF", "#5050FFFF", "#6BD76BFF", "#8BD76BFF",
-                              "#E64B3519", "#9DBBD0FF", "#631879E5", "#666666", "grey75"
-                            )
-                          } else {
-                            colfunc <- colorRampPalette(c("#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "grey75"))
-                            col_vec2 <- colfunc(length(class_labels_levels))
-
-                            col_vec2 <- col_vec2[sample(col_vec2)]
-                          }
-                        }
-                      } else {
-                        col_vec2 <- sample.col.opt
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-
-          patientcolors <- col_vec2[as.numeric(mycl_samples)]
+          patientcolors <- get_cluster_colors(mycl_samples)[as.numeric(mycl_samples)]
         }
 
-        if (col_samples == FALSE) {
-          if (is.data.znorm == FALSE) {
-            if (!is_missing(rowcolors)) {
-              w <- 0.1
-              par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-
-              h73 <- heatmap.2(data_m,
-                Rowv = as.dendrogram(hr), Colv = as.dendrogram(hc), col = heatmap_cols, scale = "row", key = TRUE,
-                symkey = FALSE, density.info = "none", trace = "none", cexRow = cexRow, cexCol = cexCol, xlab = xlab_text, ylab = ylab_text,
-                main = mainlab1, RowSideColors = rowcolors, labRow = labRow.value, labCol = labCol.value, cex.main = 0.8
-              )
-
-              if (hca.show.legend == TRUE) {
-                le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend))
-              }
-            } else {
-              w <- 0.1
-              par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-
-              h73 <- heatmap.2(data_m,
-                Rowv = as.dendrogram(hr), Colv = as.dendrogram(hc), col = heatmap_cols, scale = "row",
-                key = TRUE, symkey = FALSE, density.info = "none", trace = "none",
-                cexRow = cexRow, cexCol = cexCol, xlab = xlab_text, ylab = ylab_text, main = mainlab1,
-                labRow = labRow.value, labCol = labCol.value, cex.main = 0.8
-              )
-
-              if (hca.show.legend == TRUE) {
-                le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend))
-              }
-            }
-          } else {
-            if (!is_missing(rowcolors)) {
-              w <- 0.1
-              par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-
-              h73 <- heatmap.2(data_m,
-                Rowv = as.dendrogram(hr), Colv = as.dendrogram(hc), col = heatmap_cols,
-                scale = "none", key = TRUE, symkey = FALSE, density.info = "none", trace = "none",
-                cexRow = cexRow, cexCol = cexCol, xlab = xlab_text, ylab = ylab_text, main = mainlab1,
-                RowSideColors = rowcolors, labRow = labRow.value, labCol = labCol.value, cex.main = 0.8
-              )
-
-              if (hca.show.legend == TRUE) {
-                le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend))
-              }
-            } else {
-              w <- 0.1
-              par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-
-              h73 <- heatmap.2(data_m,
-                Rowv = as.dendrogram(hr), Colv = as.dendrogram(hc), col = heatmap_cols, scale = "none",
-                key = TRUE, symkey = FALSE, density.info = "none", trace = "none", cexRow = cexRow, cexCol = cexCol,
-                xlab = xlab_text, ylab = ylab_text, main = mainlab1, labRow = labRow.value, labCol = labCol.value, cex.main = 0.8
-              )
-
-              if (hca.show.legend == TRUE) {
-                le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend))
-              }
-            }
-          }
-        } else {
-          if (is.data.znorm == FALSE) {
-            if (!is_missing(rowcolors)) {
-              w <- 0.1
-              par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-
-              h73 <- heatmap.2(data_m,
-                Rowv = as.dendrogram(hr), Colv = as.dendrogram(hc), col = heatmap_cols, scale = "row", key = TRUE,
-                symkey = FALSE, density.info = "none", trace = "none", cexRow = cexRow, cexCol = cexCol, xlab = xlab_text, ylab = ylab_text,
-                main = mainlab1, ColSideColors = patientcolors, RowSideColors = rowcolors, labRow = labRow.value, labCol = labCol.value,
-                cex.main = 0.8
-              )
-
-              if (hca.show.legend == TRUE) {
-                (le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend)))
-              }
-            } else {
-              w <- 0.1
-              par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-
-              h73 <- heatmap.2(data_m,
-                Rowv = as.dendrogram(hr), Colv = as.dendrogram(hc), col = heatmap_cols, scale = "row", key = TRUE, symkey = FALSE,
-                density.info = "none", trace = "none", cexRow = cexRow, cexCol = cexCol, xlab = xlab_text, ylab = ylab_text,
-                main = mainlab1, ColSideColors = patientcolors, labRow = labRow.value, labCol = labCol.value
-              )
-
-              if (hca.show.legend == TRUE) {
-                (le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend)))
-              }
-            }
-          } else {
-            if (!is_missing(rowcolors)) {
-              w <- 0.1
-              par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-
-              h73 <- heatmap.2(data_m,
-                Rowv = as.dendrogram(hr), Colv = as.dendrogram(hc), col = heatmap_cols, scale = "none",
-                key = TRUE, symkey = FALSE, density.info = "none", trace = "none", cexRow = cexRow, cexCol = cexCol,
-                xlab = xlab_text, ylab = ylab_text, main = mainlab1, ColSideColors = patientcolors,
-                RowSideColors = rowcolors, labRow = labRow.value, labCol = labCol.value
-              )
-
-              if (hca.show.legend == TRUE) {
-                (le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend)))
-              }
-            } else {
-              w <- 0.1
-              par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-
-              h73 <- heatmap.2(data_m,
-                Rowv = as.dendrogram(hr), Colv = as.dendrogram(hc), col = heatmap_cols, scale = "none",
-                key = TRUE, symkey = FALSE, density.info = "none", trace = "none", cexRow = cexRow, cexCol = cexCol,
-                xlab = xlab_text, ylab = ylab_text, main = mainlab1, ColSideColors = patientcolors,
-                labRow = labRow.value, labCol = labCol.value, cex.main = 0.8
-              )
-
-              if (hca.show.legend == TRUE) {
-                (le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend)))
-              }
-            }
-          }
-        }
-
-        if (newdevice == TRUE) {
-          try(dev.off(), silent = TRUE)
-        }
-
-        ord_data <- cbind(mycl_metabs[rev(h73$rowInd)], data_matrix[rev(h73$rowInd), c(1:2)], data_m[rev(h73$rowInd), h73$colInd])
+        h73 <- draw_heatmap(as.dendrogram(hr), as.dendrogram(hc), "both", rowcolors)
+      } else if (hca_type %in% c("one-way", "oneway_features", "features")) {
+        # clusters of features; the samples keep their order
+        rowcolors <- if (color.rows == TRUE) get_cluster_colors(mycl_metabs)[as.numeric(mycl_metabs) + 1] else NA
+        h73 <- draw_heatmap(as.dendrogram(hr), NULL, "row", rowcolors)
+        mycl_samples <- seq(1, dim(data_m)[2])
+      } else if (hca_type %in% c("samples", "oneway_samples")) {
+        # clusters of samples; the features keep their order
+        h73 <- draw_heatmap(NULL, as.dendrogram(hc), "column")
+        mycl_metabs <- seq(1, dim(data_m)[1])
       } else {
-        # ---- One-way heatmap ----
-        if (hca_type == "one-way" | hca_type == "oneway_features" | hca_type == "features") {
-          hc <- seq(1, dim(data_m)[2])
-
-          if (col_metabs == TRUE) {
-            if (sample.col.opt[1] == "topo") {
-              col_vec2 <- topo.colors(length(unique(mycl_metabs)), alpha = alphacol)
-            } else {
-              if (sample.col.opt[1] == "heat") {
-                col_vec2 <- heat.colors(length(unique(mycl_metabs)), alpha = alphacol)
-              } else {
-                if (sample.col.opt[1] == "rainbow") {
-                  col_vec2 <- rainbow(length(unique(mycl_metabs)), start = 0, end = alphacol)
-                } else {
-                  if (sample.col.opt[1] == "terrain") {
-                    col_vec2 <- cm.colors(length(unique(mycl_metabs)), alpha = alphacol)
-                  } else {
-                    if (sample.col.opt[1] == "colorblind") {
-                      if (length(unique(mycl_metabs)) < 9) {
-                        col_vec2 <- c("#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "#E64B35B2", "grey57")
-                      } else {
-                        col_vec2 <- c(
-                          "#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "#E64B35B2", "#4DBBD5B2", "#00A087B2", "#3C5488B2", "#F39B7FB2", "#8491B4B2", "#91D1C2B2", "#DC0000B2", "#7E6148B2",
-                          "#374E55B2", "#DF8F44B2", "#00A1D5B2", "#B24745B2", "#79AF97B2", "#6A6599B2", "#80796BB2", "#0073C2B2", "#EFC000B2", "#868686B2", "#CD534CB2", "#7AA6DCB2", "#003C67B2", "grey57"
-                        )
-                      }
-                    } else {
-                      check_brewer <- grep(pattern = "brewer", x = sample.col.opt)
-
-                      if (length(check_brewer) > 0) {
-                        sample.col.opt_temp <- gsub(x = sample.col.opt, pattern = "brewer.", replacement = "")
-                        col_vec2 <- colorRampPalette(brewer_palette(sample.col.opt_temp))(length(unique(mycl_metabs)))
-                      } else {
-                        if (sample.col.opt[1] == "journal") {
-                          col_vec2 <- c(
-                            "#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "#E64B35FF", "#3C5488FF", "#F39B7FFF",
-                            "#8491B4FF", "#91D1C2FF", "#DC0000FF", "#B09C85FF", "#5F559BFF",
-                            "#808180FF", "#20854EFF", "#FFDC91FF", "#B24745FF",
-                            "#374E55FF", "#8F7700FF", "#5050FFFF", "#6BD76BFF",
-                            "#E64B3519", "#4DBBD519", "#631879E5", "grey75"
-                          )
-                          if (length(class_labels_levels) < 8) {
-                            col_vec2 <- c("#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "grey75")
-                          } else {
-                            if (length(class_labels_levels) <= 28) {
-                              col_vec2 <- c(
-                                "#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "#E64B35FF", "#3C5488FF", "#F39B7FFF",
-                                "#8491B4FF", "#91D1C2FF", "#DC0000FF", "#B09C85FF", "#5F559BFF",
-                                "#808180FF", "#20854EFF", "#FFDC91FF", "#B24745FF",
-                                "#374E55FF", "#8F7700FF", "#5050FFFF", "#6BD76BFF", "#8BD76BFF",
-                                "#E64B3519", "#9DBBD0FF", "#631879E5", "#666666", "grey75"
-                              )
-                            } else {
-                              colfunc <- colorRampPalette(c("#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "grey75"))
-                              col_vec2 <- colfunc(length(class_labels_levels))
-
-                              col_vec2 <- col_vec2[sample(col_vec2)]
-                            }
-                          }
-                        } else {
-                          col_vec2 <- sample.col.opt
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-
-            rowcolors <- col_vec2[as.numeric(mycl_metabs) + 1]
-          } else {
-            rowcolors <- NA
-          }
-
-          if (col_samples == FALSE) {
-            if (is.data.znorm == FALSE) {
-              if (!is_missing(rowcolors)) {
-                w <- 0.1
-                par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-
-                h73 <- heatmap.2(data_m,
-                  Rowv = as.dendrogram(hr), Colv = NULL, col = heatmap_cols, scale = "row", key = TRUE,
-                  symkey = FALSE, density.info = "none", trace = "none", cexRow = cexRow, cexCol = cexCol,
-                  xlab = xlab_text, ylab = ylab_text, main = mainlab1, RowSideColors = rowcolors,
-                  labRow = labRow.value, labCol = labCol.value, cex.main = 0.8
-                )
-
-                if (hca.show.legend == TRUE) {
-                  (le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend)))
-                }
-              } else {
-                w <- 0.1
-                par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-
-                h73 <- heatmap.2(data_m,
-                  Rowv = as.dendrogram(hr), Colv = NULL, col = heatmap_cols, scale = "row", key = TRUE,
-                  symkey = FALSE, density.info = "none", trace = "none", cexRow = cexRow, cexCol = cexCol,
-                  xlab = xlab_text, ylab = ylab_text, main = mainlab1, labRow = labRow.value, labCol = labCol.value, cex.main = 0.8
-                )
-
-                if (hca.show.legend == TRUE) {
-                  (le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend)))
-                }
-              }
-            } else {
-              if (!is_missing(rowcolors)) {
-                w <- 0.1
-                par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-
-                h73 <- heatmap.2(data_m,
-                  Rowv = as.dendrogram(hr), Colv = NULL, col = heatmap_cols, scale = "none",
-                  key = TRUE, symkey = FALSE, density.info = "none", trace = "none", cexRow = cexRow,
-                  cexCol = cexCol, xlab = xlab_text, ylab = ylab_text, main = mainlab1, RowSideColors = rowcolors,
-                  labRow = labRow.value, labCol = labCol.value, cex.main = 0.8
-                )
-
-                if (hca.show.legend == TRUE) {
-                  (le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend)))
-                }
-              } else {
-                w <- 0.1
-                par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-
-                h73 <- heatmap.2(data_m,
-                  Rowv = as.dendrogram(hr), Colv = NULL, col = heatmap_cols, scale = "none", key = TRUE,
-                  symkey = FALSE, density.info = "none", trace = "none", cexRow = cexRow, cexCol = cexCol,
-                  xlab = xlab_text, ylab = ylab_text, main = mainlab1, labRow = labRow.value, labCol = labCol.value, cex.main = 0.8
-                )
-
-                if (hca.show.legend == TRUE) {
-                  (le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend)))
-                }
-              }
-            }
-          } else {
-            if (is.data.znorm == FALSE) {
-              if (!is_missing(rowcolors)) {
-                w <- 0.1
-                par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-
-                h73 <- heatmap.2(data_m,
-                  Rowv = as.dendrogram(hr), Colv = NULL, col = heatmap_cols, scale = "row", key = TRUE,
-                  symkey = FALSE, density.info = "none", trace = "none", cexRow = cexRow, cexCol = cexCol,
-                  xlab = xlab_text, ylab = ylab_text, main = mainlab1, dendrogram = c("row"),
-                  ColSideColors = patientcolors, RowSideColors = rowcolors, labRow = labRow.value, labCol = labCol.value, cex.main = 0.8
-                )
-
-                if (hca.show.legend == TRUE) {
-                  (le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend)))
-                }
-              } else {
-                w <- 0.1
-                par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-
-                h73 <- heatmap.2(data_m,
-                  Rowv = as.dendrogram(hr), Colv = NULL, col = heatmap_cols, scale = "row", key = TRUE,
-                  symkey = FALSE, density.info = "none", trace = "none", cexRow = cexRow, cexCol = cexCol,
-                  xlab = xlab_text, ylab = ylab_text, main = mainlab1, dendrogram = c("row"),
-                  ColSideColors = patientcolors, labRow = labRow.value, labCol = labCol.value, cex.main = 0.8
-                )
-
-                if (hca.show.legend == TRUE) {
-                  (le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend)))
-                }
-              }
-            } else {
-              if (!is_missing(rowcolors)) {
-                w <- 0.1
-                par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-
-                h73 <- heatmap.2(data_m,
-                  Rowv = as.dendrogram(hr), Colv = NULL, col = heatmap_cols, scale = "none", key = TRUE,
-                  symkey = FALSE, density.info = "none", trace = "none", cexRow = cexRow, cexCol = cexCol,
-                  xlab = xlab_text, ylab = ylab_text, main = mainlab1, dendrogram = c("row"),
-                  ColSideColors = patientcolors, RowSideColors = rowcolors, labRow = labRow.value, labCol = labCol.value,
-                  cex.main = 0.8
-                )
-
-                if (hca.show.legend == TRUE) {
-                  (le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend)))
-                }
-              } else {
-                w <- 0.1
-                par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-
-                h73 <- heatmap.2(data_m,
-                  Rowv = as.dendrogram(hr), Colv = NULL, col = heatmap_cols, scale = "none", key = TRUE,
-                  symkey = FALSE, density.info = "none", trace = "none", cexRow = cexRow, cexCol = cexCol,
-                  xlab = xlab_text, ylab = ylab_text, main = mainlab1, dendrogram = c("row"),
-                  ColSideColors = patientcolors, labRow = labRow.value, labCol = labCol.value, cex.main = 0.8
-                )
-
-                if (hca.show.legend == TRUE) {
-                  (le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend)))
-                }
-              }
-            }
-          }
-
-          if (newdevice == TRUE) {
-            try(dev.off(), silent = TRUE)
-          }
-
-          mycl_samples <- seq(1, dim(data_m)[2])
-
-          ord_data <- cbind(mycl_metabs[rev(h73$rowInd)], data_matrix[rev(h73$rowInd), c(1:2)], data_m[rev(h73$rowInd), h73$colInd])
-        } else {
-          if (hca_type == "samples" | hca_type == "oneway_samples") {
-            hr <- seq(1, dim(data_m)[1])
-
-            if (col_samples == FALSE) {
-              if (is.data.znorm == FALSE) {
-                w <- 0.1
-                par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-                h73 <- heatmap.2(data_m,
-                  Rowv = NULL, Colv = as.dendrogram(hc), col = heatmap_cols, scale = "row",
-                  key = TRUE, symkey = FALSE, density.info = "none", trace = "none", cexRow = cexRow,
-                  cexCol = cexCol, xlab = xlab_text, ylab = ylab_text, main = mainlab1,
-                  labRow = labRow.value, labCol = labCol.value, cex.main = 0.8
-                )
-
-                if (hca.show.legend == TRUE) {
-                  (le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend)))
-                }
-              } else {
-                w <- 0.1
-                par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-                h73 <- heatmap.2(data_m,
-                  Rowv = NULL, Colv = as.dendrogram(hc), col = heatmap_cols, scale = "none", key = TRUE,
-                  symkey = FALSE, density.info = "none", trace = "none", cexRow = cexRow, cexCol = cexCol,
-                  xlab = xlab_text, ylab = ylab_text, main = mainlab1, labRow = labRow.value, labCol = labCol.value, cex.main = 0.8
-                )
-
-                if (hca.show.legend == TRUE) {
-                  (le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend)))
-                }
-              }
-            } else {
-              if (is.data.znorm == FALSE) {
-                w <- 0.1
-                par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-
-                h73 <- heatmap.2(data_m,
-                  Rowv = NULL, Colv = as.dendrogram(hc), col = heatmap_cols, scale = "row", key = TRUE,
-                  symkey = FALSE, density.info = "none", trace = "none", cexRow = cexRow, cexCol = cexCol, xlab = xlab_text, ylab = ylab_text,
-                  main = mainlab1, dendrogram = c("col"), ColSideColors = patientcolors,
-                  labRow = labRow.value, labCol = labCol.value, cex.main = 0.8
-                )
-                if (hca.show.legend == TRUE) {
-                  (le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend)))
-                }
-              } else {
-                w <- 0.1
-                par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-
-                h73 <- heatmap.2(data_m,
-                  Rowv = NULL, Colv = as.dendrogram(hc), col = heatmap_cols, scale = "none", key = TRUE,
-                  symkey = FALSE, density.info = "none", trace = "none", cexRow = cexRow, cexCol = cexCol,
-                  xlab = xlab_text, ylab = ylab_text, main = mainlab1, dendrogram = c("col"),
-                  ColSideColors = patientcolors, labRow = labRow.value, labCol = labCol.value, cex.main = 0.8
-                )
-
-                if (hca.show.legend == TRUE) {
-                  (le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend)))
-                }
-              }
-            }
-
-            if (newdevice == TRUE) {
-              try(dev.off(), silent = TRUE)
-            }
-
-            mycl_metabs <- seq(1, dim(data_m)[1])
-
-            ord_data <- cbind(mycl_metabs[rev(h73$rowInd)], data_matrix[rev(h73$rowInd), c(1:2)], data_m[rev(h73$rowInd), h73$colInd])
-          } else {
-            # only plot heatmap; no clustering
-            hr <- seq(1, dim(data_m)[1])
-            hc <- seq(1, dim(data_m)[2])
-
-            if (col_samples == FALSE) {
-              if (is.data.znorm == FALSE) {
-                w <- 0.1
-                par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-
-                h73 <- heatmap.2(data_m,
-                  Rowv = NULL, Colv = NULL, col = heatmap_cols, scale = "row", key = TRUE, symkey = FALSE,
-                  density.info = "none", trace = "none", cexRow = cexRow, cexCol = cexCol, xlab = xlab_text, ylab = ylab_text,
-                  main = mainlab1, dendrogram = c("none"), labRow = labRow.value, labCol = labCol.value, cex.main = 0.8
-                )
-
-                if (hca.show.legend == TRUE) {
-                  (le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend)))
-                }
-              } else {
-                w <- 0.1
-                par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-
-                h73 <- heatmap.2(data_m,
-                  Rowv = NULL, Colv = NULL, col = heatmap_cols, scale = "none", key = TRUE, symkey = FALSE,
-                  density.info = "none", trace = "none", cexRow = cexRow, cexCol = cexCol,
-                  xlab = xlab_text, ylab = ylab_text, main = mainlab1, dendrogram = c("none"),
-                  labRow = labRow.value, labCol = labCol.value, cex.main = 0.8
-                )
-
-                if (hca.show.legend == TRUE) {
-                  (le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend)))
-                }
-              }
-            } else {
-              if (is.data.znorm == FALSE) {
-                w <- 0.1
-                par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-
-                h73 <- heatmap.2(data_m,
-                  Rowv = NULL, Colv = NULL, col = heatmap_cols, scale = "row", key = TRUE, symkey = FALSE,
-                  density.info = "none", trace = "none", cexRow = cexRow, cexCol = cexCol, xlab = xlab_text, ylab = ylab_text,
-                  main = mainlab1, ColSideColors = patientcolors, dendrogram = c("none"),
-                  labRow = labRow.value, labCol = labCol.value, cex.main = 0.8
-                )
-
-                if (hca.show.legend == TRUE) {
-                  (le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend)))
-                }
-              } else {
-                w <- 0.1
-                par(omd = c(0, 1 - w, 0, 1), cex.main = 0.7)
-
-                h73 <- heatmap.2(data_m,
-                  Rowv = NULL, Colv = NULL, col = heatmap_cols, scale = "none", key = TRUE, symkey = FALSE,
-                  density.info = "none", trace = "none", cexRow = cexRow, cexCol = cexCol, xlab = xlab_text, ylab = ylab_text, main = mainlab1, ColSideColors = patientcolors, dendrogram = c("none"),
-                  labRow = labRow.value, labCol = labCol.value, cex.main = 0.8
-                )
-                if (hca.show.legend == TRUE) {
-                  (le1 <- (legend(par("usr")[2], par("usr")[4], bty = "n", xpd = NA, class_labels_levels, col = col_vec, pch = rep(19, length(col_vec)), pt.cex = 0.8, title = "Class", cex = cexLegend)))
-                }
-              }
-            }
-
-            if (newdevice == TRUE) {
-              try(dev.off(), silent = TRUE)
-            }
-
-            mycl_samples <- seq(1, dim(data_m)[2])
-            mycl_metabs <- seq(1, dim(data_m)[1])
-
-            ord_data <- cbind(mycl_metabs[rev(h73$rowInd)], data_matrix[rev(h73$rowInd), c(1:2)], data_m[rev(h73$rowInd), h73$colInd])
-          }
-        }
+        # only plot heatmap; no clustering
+        h73 <- draw_heatmap(NULL, NULL, "none")
+        mycl_samples <- seq(1, dim(data_m)[2])
+        mycl_metabs <- seq(1, dim(data_m)[1])
       }
 
-      cnames1 <- colnames(ord_data)
-      cnames1[1] <- "mz_cluster_label"
-      colnames(ord_data) <- cnames1
-      fname1 <- paste("Tables/Clustering_based_sorted_intensity_using_", mainlab, "features.txt", sep = "")
-      write.table(ord_data, file = fname1, sep = "\t", row.names = FALSE)
+      if (newdevice == TRUE) {
+        try(dev.off(), silent = TRUE)
+      }
 
-      fname2 <- paste("Tables/Sample_clusterlabels_using_", mainlab, "features.txt", sep = "")
+      # ---- Tables with the clusters ----
 
+      # intensities in the order of the heatmap, with the cluster of each feature
+      row_order <- rev(h73$rowInd)
+      ord_data <- cbind(mycl_metabs[row_order], data_matrix[row_order, c(1:2)], data_m[row_order, h73$colInd])
+      colnames(ord_data)[1] <- "mz_cluster_label"
+      write.table(ord_data,
+        file = paste0("Tables/Clustering_based_sorted_intensity_using_", mainlab, "features.txt"),
+        sep = "\t", row.names = FALSE
+      )
+
+      # class labels and clusters of the samples, in the order of the heatmap
       sample_clust_num <- mycl_samples[h73$colInd]
-      temp1 <- classlabels[h73$colInd, 1]
-      temp2 <- classlabels
+      sample_names <- classlabels[h73$colInd, 1]
+      sample_labels <- classlabels[match(sample_names, classlabels[, 1]), ]
+      sample_table <- as.data.frame(cbind(sample_names, sample_labels, sample_clust_num))
+      sample_table <- sample_table[, -c(1)]
 
-      match_ind <- match(temp1, temp2[, 1])
-
-      temp3 <- temp2[match_ind, ]
-
-      temp4 <- cbind(temp1, temp3, sample_clust_num)
-
-      rnames1 <- rownames(temp4)
-      temp4 <- as.data.frame(temp4)
-      temp4 <- temp4[, -c(1)]
-
+      # regression: bar plot of the numeric outcome in the order of the heatmap
       if (analysismode == "regression") {
-        temp3 <- temp4
-        temp3 <- as.data.frame(temp3)
-        temp3 <- apply(temp3, 2, as.numeric)
-
-        temp_vec <- as.vector(temp3[, 2])
-
-        names(temp_vec) <- as.character(temp4[, 1])
+        outcome <- apply(as.data.frame(sample_table), 2, as.numeric)
+        outcome <- as.vector(outcome[, 2])
+        names(outcome) <- as.character(sample_table[, 1])
 
         if (newdevice == TRUE) {
-          temp_filename_1 <- "Figures/Barplot_dependent_variable_ordered_by_HCA.png"
-
-          png(temp_filename_1, width = plots.width, height = plots.height, res = plots.res, type = plots.type, units = "in")
+          png("Figures/Barplot_dependent_variable_ordered_by_HCA.png",
+            width = plots.width, height = plots.height, res = plots.res, type = plots.type, units = "in"
+          )
         }
 
-        barplot(temp_vec, col = "brown", ylab = "Y", cex.axis = 0.5, cex.names = 0.5, main = "Dependent variable levels in samples; \n ordered based on hierarchical clustering")
+        barplot(outcome,
+          col = "brown", ylab = "Y", cex.axis = 0.5, cex.names = 0.5,
+          main = "Dependent variable levels in samples; \n ordered based on hierarchical clustering"
+        )
 
         if (newdevice == TRUE) {
           try(dev.off(), silent = TRUE)
         }
       }
 
-      write.table(temp4, file = fname2, sep = "\t", row.names = FALSE)
+      write.table(sample_table,
+        file = paste0("Tables/Sample_clusterlabels_using_", mainlab, "features.txt"),
+        sep = "\t", row.names = FALSE
+      )
 
-      fname3 <- paste("Tables/Metabolite_clusterlabels_for_", mainlab, "features.txt", sep = "")
-
-      mycl_metabs_ord <- mycl_metabs[rev(h73$rowInd)]
-      write.table(mycl_metabs_ord, file = fname3, sep = "\t", row.names = TRUE)
+      # clusters of the features, in the order of the heatmap (column "x")
+      write.table(mycl_metabs[row_order],
+        file = paste0("Tables/Metabolite_clusterlabels_for_", mainlab, "features.txt"),
+        sep = "\t", row.names = TRUE
+      )
     }
-    return(list("h73" = h73, "classgroup" = classgroup, "Silhouette.sample" = s1.samp, "Silhouette.feature" = s2.metab, "adj.rand.index" = ari_val, "metab.clusters" = mycl_metabs, "metab.samples" = mycl_samples))
+
+    return(list(
+      "h73" = h73, "classgroup" = classgroup, "Silhouette.sample" = s1.samp, "Silhouette.feature" = s2.metab,
+      "adj.rand.index" = ari_val, "metab.clusters" = mycl_metabs, "metab.samples" = mycl_samples
+    ))
   }

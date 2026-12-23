@@ -2,35 +2,50 @@
 
 # Bipartite network of the associations in a matrix: edges for |value| >= cutoff.
 # Shortened version of network() from the mixOmics package (GPL >= 2; Ignacio
-# Gonzalez, Kim-Anh Le Cao and others). Returns the igraph object and the matrix.
+# Gonzalez, Kim-Anh Le Cao and others). The rows (x) and columns (y) of the matrix are the two groups of
+# nodes; color.node and shape.node have one value for each. The first half of color.edge is for negative
+# values, the second half for positive values; the same holds for the color key.
+# Returns the igraph object and the matrix.
 plot_association_network <- function(mat, cutoff = 0, color.node, shape.node = c("circle", "rectangle"),
-                                     color.edge, lty.edge = c("solid", "solid"), lwd.edge = c(1, 1), cex.node.name = 1,
-                                     show.color.key = TRUE, keysize = c(1, 1), keysize.label = 1) {
+                                     color.edge, lty.edge = c("solid", "solid"), lwd.edge = c(1, 1),
+                                     cex.node.name = 1, show.color.key = TRUE, keysize = c(1, 1),
+                                     keysize.label = 1) {
   largest <- max(abs(mat))
   if (round(largest, 2) == 0) stop("There is no correlation between these variables.", call. = FALSE)
   if (cutoff > largest) {
-    stop("The cutoff value of ", cutoff, " is greater than the largest value of the matrix, ", round(largest, 2), call. = FALSE)
+    stop(
+      "The cutoff value of ", cutoff, " is greater than the largest value of the matrix, ", round(largest, 2),
+      call. = FALSE
+    )
   }
+
+  # ---- Nodes and edges ----
+
+  # one possible edge for each cell of the matrix, row by row
   x_names <- rownames(mat)
   y_names <- colnames(mat)
   nodes <- data.frame(name = c(x_names, y_names), group = rep(c("x", "y"), dim(mat)))
   weight <- as.vector(t(mat))
   edges <- data.frame(from = rep(x_names, each = ncol(mat)), to = rep(y_names, nrow(mat)), weight = weight)
 
-  # symmetric color key without the values below the cutoff
+  # Limits of the color classes: symmetric around zero, without the values below the cutoff
   half <- length(color.edge) / 2
   breaks <- if (cutoff == 0) {
     seq(-largest, largest, length.out = 2 * half + 1)
   } else {
     c(seq(-largest, -cutoff, length.out = half + 1)[-(half + 1)], 0, seq(cutoff, largest, length.out = half + 1)[-1])
   }
+  # color class of each edge; keep only the edges above the cutoff
   bin <- .bincode(weight, breaks, TRUE, TRUE)
   keep <- abs(weight) >= cutoff
   edges <- edges[keep, ]
   positive <- edges$weight >= 0
 
+  # ---- Graph with colors, shapes and labels ----
+
   g <- igraph::graph_from_data_frame(edges, directed = FALSE, vertices = nodes)
   is_y <- nodes$group == "y"
+
   g <- igraph::set_vertex_attr(g, "label.color", value = "black")
   g <- igraph::set_vertex_attr(g, "label.family", value = "sans")
   g <- igraph::set_vertex_attr(g, "label", value = nodes$name)
@@ -40,11 +55,12 @@ plot_association_network <- function(mat, cutoff = 0, color.node, shape.node = c
   g <- igraph::set_edge_attr(g, "color", value = color.edge[bin][keep])
   g <- igraph::set_edge_attr(g, "lty", value = ifelse(positive, lty.edge[1], lty.edge[2]))
   g <- igraph::set_edge_attr(g, "width", value = ifelse(positive, lwd.edge[1], lwd.edge[2]))
+  # remove the nodes without edges
   g <- igraph::delete_vertices(g, which(igraph::degree(g) == 0))
   g <- igraph::set_vertex_attr(g, "label.cex", value = cex.node.name)
   g <- igraph::set_edge_attr(g, "label.cex", value = min(2.25 / log(igraph::vcount(g)), 1))
 
-  # node size from the size of the labels
+  # Node size from the size of the labels, measured in a plot that is not shown
   current <- dev.cur()
   pdf(NULL)
   hidden <- dev.cur()
@@ -56,34 +72,52 @@ plot_association_network <- function(mat, cutoff = 0, color.node, shape.node = c
   dev.off(hidden)
   if (current > 1) dev.set(current)
 
+  # ---- Drawing ----
+
+  # force-directed layout with 1 - |value| as edge weights
   positions <- igraph::layout_with_fr(g, weights = 1 - abs(igraph::E(g)$weight))
   old_par <- par(no.readonly = TRUE)
   on.exit(par(old_par))
+
+  # color key in the upper left corner of the page
   if (show.color.key) {
     n <- length(color.edge)
     layout(matrix(1:4, 2, byrow = TRUE), widths = c(keysize[1], 4), heights = c(keysize[2], 4), respect = FALSE)
     par(mar = c(5, 4, 2, 1), cex = 0.75)
+    # white in the middle for the values below the cutoff
     key_colors <- append(color.edge, "white", after = half)
     image(matrix(seq(0, 1, length.out = n + 1), ncol = 1), col = key_colors, xaxt = "n", yaxt = "n")
     box()
     par(usr = c(0, 1, 0, 1))
     at <- seq(0, 1, length.out = n + 2)
-    axis(1, at = c(0, at[half + 1], at[half + 2], 1), labels = round(c(-largest, -cutoff, cutoff, largest), 2), cex.axis = keysize.label)
+    axis(1,
+      at = c(0, at[half + 1], at[half + 2], 1),
+      labels = round(c(-largest, -cutoff, cutoff, largest), 2), cex.axis = keysize.label
+    )
     title("Color key", font.main = 1, cex.main = keysize.label)
     par(old_par)
     par(new = TRUE)
   }
+
+  # network on the whole page
   par(pty = "s", mar = c(0, 0, 0, 0), mfrow = c(1, 1))
   plot(g, layout = positions)
   mat[abs(mat) < cutoff] <- 0
   invisible(list(gR = g, M = mat, cutoff = cutoff))
 }
 
-# Plot of a network with igraph
+# Draw a network and write its edges to Tables/<filename>_linkmatrix.txt. df: table of the edges with the
+# columns from, to and weight (the correlation). A node name without its numbers (X, Y, Z or W) is the
+# type of the node, which sets its color and shape; Xname, Yname, ... are the names of the types in the
+# legend. Returns the nodes, the edges, the igraph object and the layout, or NULL if there are no edges.
 plot_graph <-
-  function(df, net_node_colors = c("orange", "green", "blue", "pink"), graphmethod = "radial", label.cex = 0.3, filename = "",
-           net_node_shape = c("rectangle", "circle", "triangle", "star", "square", "csquare", "crectangle", "vrectangle"), maxnodesperclass = 100,
-           seednum = 100, vertex.size = 6, interactive = TRUE, Xname = NA, Yname = NA, Zname = NA, Wname = NA, classname = NA, layout.type = "fr1", mtext.val = NA) {
+  function(df, net_node_colors = c("orange", "green", "blue", "pink"), graphmethod = "radial", label.cex = 0.3,
+           filename = "",
+           net_node_shape = c("rectangle", "circle", "triangle", "star", "square", "csquare", "crectangle", "vrectangle"),
+           maxnodesperclass = 100, seednum = 100, vertex.size = 6, interactive = TRUE,
+           Xname = NA, Yname = NA, Zname = NA, Wname = NA, classname = NA, layout.type = "fr1", mtext.val = NA) {
+    # ---- Edges ----
+
     df <- as.data.frame(df)
 
     df$from <- as.character(df$from)
@@ -98,14 +132,11 @@ plot_graph <-
     if (nrow(df) > 0) {
       df <- df[order(df$weight, df$to), ]
 
-      nodes_vec_class <- gsub(df$to, pattern = "[0-9|_|\\.]*", replacement = "")
-
+      # remove the letters X (first column) and Y (second column) from the names of the nodes
       df$from <- gsub(df$from, pattern = "X", replacement = "")
       df$to <- gsub(df$to, pattern = "Y", replacement = "")
 
-      dfall <- df
-
-      t1 <- c("X", "Y", "Z", "W")
+      # ---- Graph and types of the nodes ----
 
       if (graphmethod == "BAM") {
         check_installed("graph")
@@ -115,39 +146,40 @@ plot_graph <-
         sg <- graph_from_data_frame(d = df, directed = FALSE)
         nodes_vec <- V(sg)$name
       }
+
+      # type of the node: its name without numbers
       nodes_vec_class <- gsub(nodes_vec, pattern = "[0-9]*", replacement = "")
+
+      # color and shape for each type; light blue circles for all other nodes
       nodes_col_vec <- rep("#11BCFF99", length(nodes_vec))
       nodes_shape_vec <- rep("circle", length(nodes_vec))
-      nodes_size_vec <- rep(vertex.size, length(nodes_vec))
-
       if (graphmethod == "BAM") {
         shapes_sel_vec <- c("circle", "ellipse", "box", "rectangle")
       } else {
-        # clips as a circle
-        add_shape("triangle", plot = mytriangle)
-        # no clipping, edges will be below the vertices anyway
-        add_shape("star", clip = shape_noclip, plot = mystar, parameters = list(vertex.norays = 5))
-
         shapes_sel_vec <- net_node_shape
       }
-
-      for (t1_ind in 1:length(t1)) {
-        nodes_col_vec[which(nodes_vec_class == t1[t1_ind])] <- net_node_colors[t1_ind]
-
-        nodes_shape_vec[which(nodes_vec_class == t1[t1_ind])] <- shapes_sel_vec[t1_ind]
+      node_types <- c("X", "Y", "Z", "W")
+      for (i in 1:length(node_types)) {
+        nodes_col_vec[which(nodes_vec_class == node_types[i])] <- net_node_colors[i]
+        nodes_shape_vec[which(nodes_vec_class == node_types[i])] <- shapes_sel_vec[i]
       }
 
+      # the same attributes in the format of the graph package
       nAttrs <- list()
       nAttrs$fillcolor <- nodes_col_vec
       names(nAttrs$fillcolor) <- nodes_vec
       nAttrs$shape <- nodes_shape_vec
       names(nAttrs$shape) <- nodes_vec
-      # clips as a circle
+
+      # additional shapes for igraph; the triangle clips the edges as a circle
       add_shape("triangle", plot = mytriangle)
       # no clipping, edges will be below the vertices anyway
       add_shape("star", clip = shape_noclip, plot = mystar, parameters = list(vertex.norays = 5))
 
       if (graphmethod == "radial") {
+        # ---- Drawing ----
+
+        # red edges for positive and blue edges for negative correlations
         edge_colors <- rep("blue", length(E(sg)$weight))
         edge_colors[which(E(sg)$weight >= 0)] <- "red"
 
@@ -158,95 +190,79 @@ plot_graph <-
         V(sg)$vertex.size <- vertex.size
         E(sg)$color <- edge_colors
 
-        set.seed(seednum)
-
-        fname1 <- paste("Tables/", filename, "_linkmatrix.txt", sep = "")
+        fname1 <- paste0("Tables/", filename, "_linkmatrix.txt")
         write.table(df, file = fname1, sep = "\t", row.names = FALSE)
 
-        {
-          set.seed(seednum)
+        # the same seed before the layout and the plot gives the same figure every time
+        set.seed(seednum)
+        l <- get_layout(sg, layout.type = layout.type)
+        set.seed(seednum)
+        plot.igraph(sg,
+          layout = l, vertex.size = vertex.size, vertex.label = V(sg)$name,
+          vertex.label.cex = label.cex, edge.color = edge_colors
+        )
 
-          l <- get_layout(sg, layout.type = layout.type)
+        # ---- Text around the plot ----
 
-          set.seed(seednum)
+        header <- case_when(
+          !is_missing(classname) ~ paste0("Using samples in class ", classname),
+          !is_missing(mtext.val) ~ mtext.val,
+          is_missing(maxnodesperclass) ~ "Showing all pairwise correlations",
+          .default = paste0("Showing top ", maxnodesperclass, " correlations")
+        )
+        mtext(header, side = 3, line = 3, cex = if (is_missing(classname)) 1 else 0.6, adj = NA)
 
-          check_plot <- plot.igraph(sg, layout = l, vertex.size = vertex.size, vertex.label = V(sg)$name, vertex.label.cex = label.cex, edge.color = edge_colors)
+        mtext("(Edges) Red: +ve correlation; Blue: -ve correlation", line = 0, side = 1, cex = 0.8, adj = 0)
 
-          if (is(check_plot, "try-error")) {
-            set.seed(seednum)
-            sg$layout <- l
-            set.seed(seednum)
-
-            plot.igraph(sg, layout = l, vertex.size = vertex.size, vertex.label = V(sg)$name, vertex.label.cex = label.cex, edge.color = edge_colors)
-          }
-
-          if (is_missing(classname)) {
-            if (is_missing(maxnodesperclass)) {
-              if (!is_missing(mtext.val)) {
-                mtext(mtext.val, side = 3, line = 3, cex = 1, adj = NA)
-              } else {
-                mtext("Showing all pairwise correlations", side = 3, line = 3, cex = 1, adj = NA)
-              }
-            } else {
-              if (!is_missing(mtext.val)) {
-                mtext(mtext.val, side = 3, line = 3, cex = 1, adj = NA)
-              } else {
-                mtext(paste("Showing top ", maxnodesperclass, " correlations", sep = ""), side = 3, line = 3, cex = 1, adj = NA)
-              }
-            }
-          } else {
-            mtext(paste("Using samples in class ", classname, sep = ""), side = 3, line = 3, cex = 0.6, adj = NA)
-          }
-
-          mtext("(Edges) Red: +ve correlation; Blue: -ve correlation", line = 0, side = 1, cex = 0.8, adj = 0)
-
-          mtext_community <- paste("(Nodes) ", net_node_shape[1], ": ", Xname, "; ", net_node_shape[2], ": ", Yname, sep = "")
-          if (!is_missing(Zname)) {
-            mtext_community <- paste(mtext_community, "; ", net_node_shape[3], ": ", Zname, sep = "")
-          }
-          if (!is_missing(Wname)) {
-            mtext_community <- paste(mtext_community, "; ", net_node_shape[4], ": ", Wname, sep = "")
-          }
-
-          mtext(mtext_community, side = 1, cex = 0.8, line = 1, adj = 0)
-
-          filename_text <- paste(filename, ".png", sep = "")
-          try(mtext(filename_text, line = 3, cex = 0.6, col = "brown", side = 1, adj = 0), silent = TRUE)
+        # shapes of the node types
+        mtext_community <- paste0("(Nodes) ", net_node_shape[1], ": ", Xname, "; ", net_node_shape[2], ": ", Yname)
+        if (!is_missing(Zname)) {
+          mtext_community <- paste0(mtext_community, "; ", net_node_shape[3], ": ", Zname)
         }
+        if (!is_missing(Wname)) {
+          mtext_community <- paste0(mtext_community, "; ", net_node_shape[4], ": ", Wname)
+        }
+
+        mtext(mtext_community, side = 1, cex = 0.8, line = 1, adj = 0)
+
+        try(mtext(paste0(filename, ".png"), line = 3, cex = 0.6, col = "brown", side = 1, adj = 0), silent = TRUE)
+
+        # ---- Tables of the nodes and edges; interactive plot ----
+
         nodes <- V(sg)$name
         nodes <- as.data.frame(nodes)
         links <- df[, c(1:2)]
         links <- as.data.frame(links)
 
-        if (!is_missing(maxnodesperclass)) {
-          if (interactive == TRUE) {
-            tkid <- tkplot(sg, canvas.width = 1050, canvas.height = 750)
+        if (!is_missing(maxnodesperclass) && interactive == TRUE) {
+          tkid <- tkplot(sg, canvas.width = 1050, canvas.height = 750)
 
-            colnames(links) <- c("from", "to")
-            colnames(nodes) <- c("id")
+          colnames(links) <- c("from", "to")
+          colnames(nodes) <- c("id")
 
-            nodes$color.background <- "green"
-            nodes_vec_class <- gsub(nodes[, 1], pattern = "[0-9]+", replacement = "")
-            nodes$shape <- "dot"
-            nodes$type <- nodes_vec_class
-            nodes_vec_class <- unique(nodes_vec_class)
+          # color and shape of the nodes by type; the types are in the order of the table
+          nodes$color.background <- "green"
+          nodes_vec_class <- gsub(nodes[, 1], pattern = "[0-9]+", replacement = "")
+          nodes$shape <- "dot"
+          nodes$type <- nodes_vec_class
+          nodes_vec_class <- unique(nodes_vec_class)
 
-            for (i in 1:length(unique(nodes_vec_class))) {
-              nodes$shape[which(nodes$type == nodes_vec_class[i])] <- net_node_shape[i]
-              nodes$color.background[which(nodes$type == nodes_vec_class[i])] <- net_node_colors[i]
-            }
-
-            nodes$shadow <- TRUE # Nodes will drop shadow
-            nodes$title <- nodes$media # Text on click
-            nodes$label <- nodes$type.label # Node label
-            nodes$size <- vertex.size
-            nodes$borderWidth <- 2 # Node border width
-
-            nodes$color.border <- "black"
-            links$color <- edge_colors
+          for (i in 1:length(nodes_vec_class)) {
+            nodes$shape[which(nodes$type == nodes_vec_class[i])] <- net_node_shape[i]
+            nodes$color.background[which(nodes$type == nodes_vec_class[i])] <- net_node_colors[i]
           }
+
+          nodes$shadow <- TRUE # nodes with a drop shadow
+          nodes$title <- nodes$media # text on click
+          nodes$label <- nodes$type.label # node label
+          nodes$size <- vertex.size
+          nodes$borderWidth <- 2
+
+          nodes$color.border <- "black"
+          links$color <- edge_colors
         }
       } else {
+        # other graph methods ("BAM")
         set.seed(seednum)
         plot(sg, nodeAttrs = nAttrs)
       }
@@ -256,76 +272,44 @@ plot_graph <-
     }
   }
 
-# Layout by name
+# Coordinates of the nodes for a layout method of igraph. fr1, fr2 and fr are the Fruchterman-Reingold layout
+# with |r|, 1 - |r| or no weights. Other names: the layout that is stored in the graph (or NULL).
 get_layout <-
   function(sg, layout.type = "fr1") {
-    layout_type <- layout.type
-    if (layout_type == "fr1") {
-      sg$layout <- layout_with_fr(sg, weights = (abs(E(sg)$weight)))
-    } else {
-      if (layout_type == "fr2") {
-        sg$layout <- layout_with_fr(sg, weights = (1 - abs(E(sg)$weight)))
-      } else {
-        if (layout_type == "fr") {
-          sg$layout <- layout_with_fr(sg)
-        } else {
-          if (layout_type == "lgl") {
-            sg$layout <- layout_with_lgl(sg)
-          } else {
-            if (layout_type == "kk") {
-              sg$layout <- layout_with_kk(sg)
-            } else {
-              if (layout_type == "drl") {
-                sg$layout <- layout_with_drl(sg)
-              } else {
-                if (layout_type == "tree") {
-                  sg$layout <- layout_as_tree(sg)
-                } else {
-                  if (layout_type == "circle") {
-                    sg$layout <- layout_in_circle(sg)
-                  } else {
-                    if (layout_type == "sphere") {
-                      sg$layout <- layout_on_sphere(sg)
-                    } else {
-                      if (layout_type == "nicely") {
-                        sg$layout <- layout_nicely(sg)
-                      } else {
-                        if (layout_type == "graphopt") {
-                          sg$layout <- layout_with_graphopt(sg)
-                        } else {
-                          if (layout_type == "randomly") {
-                            sg$layout <- layout_randomly(sg)
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-
+    # only the chosen layout is computed
+    sg$layout <- case_when(
+      layout.type == "fr1" ~ layout_with_fr(sg, weights = (abs(E(sg)$weight))),
+      layout.type == "fr2" ~ layout_with_fr(sg, weights = (1 - abs(E(sg)$weight))),
+      layout.type == "fr" ~ layout_with_fr(sg),
+      layout.type == "lgl" ~ layout_with_lgl(sg),
+      layout.type == "kk" ~ layout_with_kk(sg),
+      layout.type == "drl" ~ layout_with_drl(sg),
+      layout.type == "tree" ~ layout_as_tree(sg),
+      layout.type == "circle" ~ layout_in_circle(sg),
+      layout.type == "sphere" ~ layout_on_sphere(sg),
+      layout.type == "nicely" ~ layout_nicely(sg),
+      layout.type == "graphopt" ~ layout_with_graphopt(sg),
+      layout.type == "randomly" ~ layout_randomly(sg),
+      .default = sg$layout
+    )
     return(sg$layout)
   }
 
-# Star shaped nodes
+# Value of a node attribute from the plotting parameters of igraph, for the nodes v
+get_vertex_param <- function(params, name, v) {
+  value <- params("vertex", name)
+  if (length(value) != 1 && !is.null(v)) {
+    value <- value[v]
+  }
+  value
+}
+
+# Star shaped nodes; "norays" is the number of rays
 mystar <-
   function(coords, v = NULL, params) {
-    vertex.color <- params("vertex", "color")
-    if (length(vertex.color) != 1 && !is.null(v)) {
-      vertex.color <- vertex.color[v]
-    }
-    vertex.size <- 1 / 200 * params("vertex", "size")
-    if (length(vertex.size) != 1 && !is.null(v)) {
-      vertex.size <- vertex.size[v]
-    }
-    norays <- params("vertex", "norays")
-    if (length(norays) != 1 && !is.null(v)) {
-      norays <- norays[v]
-    }
+    vertex.color <- get_vertex_param(params, "color", v)
+    vertex.size <- 1 / 200 * get_vertex_param(params, "size", v)
+    norays <- get_vertex_param(params, "norays", v)
 
     mapply(coords[, 1], coords[, 2], vertex.color, vertex.size, norays,
       FUN = function(x, y, bg, size, nor) {
@@ -341,14 +325,8 @@ mystar <-
 # Triangle shaped nodes
 mytriangle <-
   function(coords, v = NULL, params) {
-    vertex.color <- params("vertex", "color")
-    if (length(vertex.color) != 1 && !is.null(v)) {
-      vertex.color <- vertex.color[v]
-    }
-    vertex.size <- 1 / 200 * params("vertex", "size")
-    if (length(vertex.size) != 1 && !is.null(v)) {
-      vertex.size <- vertex.size[v]
-    }
+    vertex.color <- get_vertex_param(params, "color", v)
+    vertex.size <- 1 / 200 * get_vertex_param(params, "size", v)
 
     symbols(
       x = coords[, 1], y = coords[, 2], bg = vertex.color,

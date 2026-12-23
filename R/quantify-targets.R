@@ -1,6 +1,9 @@
 # Targeted quantification with reference standards
 
-# Finds the targets in the feature table, calculates concentrations and draws plots and KEGG maps
+# Finds the targets in the feature table, calculates concentrations and draws plots and KEGG maps.
+# The input tables are given as file names (feature_table, class_file, ref_list, foldchange_list; NA if
+# not used) or as data frames (Xmat, Ymat, Wmat, Zmat). `steps` has the numbers of the steps to run:
+# 1 = plots of the intensities, 2 = concentrations and their plots, 3 = KEGG maps.
 quant <-
   function(Xmat = NA, Ymat = NA, Wmat = NA, Zmat = NA, feature_table, class_file, ref_list, foldchange_list, outloc,
            num_replicates = 1,
@@ -17,21 +20,29 @@ quant <-
            minhit = 3,
            groupcheck = TRUE,
            highcolor = "red",
-           lowcolor = "blue", summary.na.replacement = "zeros", missing.val = 0, normalization.method = "none", alphabetical.order = FALSE) {
+           lowcolor = "blue",
+           summary.na.replacement = "zeros", missing.val = 0, normalization.method = "none", alphabetical.order = FALSE) {
     old_session <- save_session()
     on.exit(restore_session(old_session), add = TRUE)
     old_theme <- theme_set(theme_classic())
     on.exit(theme_set(old_theme), add = TRUE)
 
-    # read in data tables
+    # TRUE if the number of the step is in `steps`
+    run_step <- function(step) length(grep(step, steps)) != 0
+
+    # ---- Read the input tables ----
+
+    # feature table: m/z, time and the intensities of the samples
     if (!is_missing(feature_table)) {
       feature.table <- read.table(feature_table, sep = "\t", header = TRUE)
+    } else if (is.data.frame(Xmat)) {
+      feature.table <- Xmat
     } else {
-      if (is.data.frame(Xmat)) {
-        feature.table <- Xmat
-      } else {
-        stop("There is no feature table file. Please provide the path of feature table file or feature table R object.", call. = TRUE)
-      }
+      stop(
+        "There is no feature table file. ",
+        "Please provide the path of feature table file or feature table R object.",
+        call. = TRUE
+      )
     }
     if (is.numeric(feature.table[, 1]) == FALSE) {
       stop("Please double check the mz column in your feature table, it is not numeric.")
@@ -40,27 +51,27 @@ quant <-
       stop("Please double check the time column in your feature table, it is not numeric.")
     }
 
-    # read in sample id mapping
+    # class labels: file name, sample ID, sample type (study or qstd) and batch
     if (!is_missing(class_file)) {
       sample.mapping <- read.table(class_file, sep = "\t", header = TRUE)
+    } else if (is.data.frame(Ymat)) {
+      sample.mapping <- Ymat
     } else {
-      if (is.data.frame(Ymat)) {
-        sample.mapping <- Ymat
-      } else {
-        stop("There is no class label file. Please provide the path of class label file or class label R object.", call. = FALSE)
-      }
+      stop("There is no class label file. Please provide the path of class label file or class label R object.", call. = FALSE)
     }
     colnames(sample.mapping)[1:4] <- c("FileName", "SampleID", "Sample_type", "Batch")
 
-    # read in reference standardization list
+    # list of the targets: m/z, time, name and concentration in the reference samples (qstd)
     if (!is_missing(ref_list)) {
       ref_table <- read.table(ref_list, sep = "\t", header = TRUE, quote = "\"")
+    } else if (is.data.frame(Wmat)) {
+      ref_table <- Wmat
     } else {
-      if (is.data.frame(Wmat)) {
-        ref_table <- Wmat
-      } else {
-        stop("There is no reference standardization list. Please provide the path of reference standardization list or list R object.", call. = FALSE)
-      }
+      stop(
+        "There is no reference standardization list. ",
+        "Please provide the path of reference standardization list or list R object.",
+        call. = FALSE
+      )
     }
     colnames(ref_table)[c(1, 2, 3, 4)] <- c("ref_mz", "ref_time", "Chemical_name", "Qstd3")
     if (is.numeric(ref_table$ref_mz) == FALSE) {
@@ -73,24 +84,28 @@ quant <-
       stop("Please double check the Qstd column in your reference standardization list, it is not numeric.")
     }
 
-    if (length(grep("3", steps)) != 0) {
-      # read in fold change list
+    if (run_step("3")) {
+      # fold changes (third column) for the KEGG maps
       if (!is_missing(foldchange_list)) {
         foldchange_table <- read.table(foldchange_list, sep = "\t", header = TRUE, quote = "\"")
+      } else if (is.data.frame(Zmat)) {
+        foldchange_table <- Zmat
       } else {
-        if (is.data.frame(Zmat)) {
-          foldchange_table <- Zmat
-        } else {
-          stop("There is no fold change list. Please provide the path of fold change list or list R object.", call. = FALSE)
-        }
+        stop("There is no fold change list. Please provide the path of fold change list or list R object.", call. = FALSE)
       }
     }
 
-    # check if the file name can match with feature table
+    # ---- Match the samples and average the replicates ----
+
+    # stop if both tables have samples that are not in the other one
     match1 <- setdiff(colnames(feature.table[, -c(1, 2)]), as.character(sample.mapping[, 1]))
     match2 <- setdiff(as.character(sample.mapping[, 1]), colnames(feature.table[, -c(1, 2)]))
     if (length(match1) != 0 && length(match2) != 0) {
-      stop("The file name in class file can't be matched with the name in feature table. Please check if the fileName has '.' symbol. If so, please use '_' to replace it.", call. = FALSE)
+      stop(
+        "The file name in class file can't be matched with the name in feature table. ",
+        "Please check if the fileName has '.' symbol. If so, please use '_' to replace it.",
+        call. = FALSE
+      )
     } else {
       feature.table <- feature.table[, c("mz", "time", as.character(sample.mapping[, 1]))]
     }
@@ -98,6 +113,7 @@ quant <-
     outloc <- make_output_dir(outloc)
     setwd(outloc)
 
+    # use data_preprocess() only to average the replicates, without any normalization step
     if (summarize_replicates == TRUE) {
       capture.output(avg_feature_table <- data_preprocess(
         Xmat = feature.table, feature_table_file = NA, parentoutput_dir = outloc,
@@ -113,91 +129,111 @@ quant <-
     } else {
       avg_feature_table <- feature.table
     }
-    # create average sample mapfile
+    # keep the class labels of the samples that are left
     sample.mapping <- sample.mapping[as.character(sample.mapping[, 1]) %in% colnames(avg_feature_table)[-c(1, 2)], ]
 
-    # create feature table with reference masses
-    # matches ref list massess with feature table
-    capture.output(overlap <- find.Overlapping(ref_table[, c(1, 2)], avg_feature_table, mz.thresh = mass_error, time.thresh = time_error), file = "/dev/null")
+    # ---- Find the targets in the feature table ----
+
+    capture.output(overlap <- find.Overlapping(ref_table[, c(1, 2)], avg_feature_table,
+      mz.thresh = mass_error, time.thresh = time_error
+    ), file = "/dev/null")
 
     # show error if there is no match between feature table and reference list
     if (length(overlap) == 0) {
       stop("There is no match between feature table and reference list.", call. = FALSE)
     }
 
-    # calculate ppm error between reference mass and feature table
+    # Table of the targets that were found: columns of the reference list, fold change (step 3 only),
+    # m/z error (ppm), time error (s, only if the time was used) and the feature table
     mz_error <- overlap$`mz.difference(ppm)`
-    # merges detected metabolites in reference list with feature table; includes all samples
-    if (is.null(overlap$time.difference)) {
-      if (length(grep("3", steps)) != 0) {
-        foldchange <- foldchange_table[overlap$index.B, 3]
-        r_targeted_table <- cbind(ref_table[overlap$index.A, ], foldchange, mz_error, avg_feature_table[overlap$index.B, ])
-      } else {
-        r_targeted_table <- cbind(ref_table[overlap$index.A, ], mz_error, avg_feature_table[overlap$index.B, ])
-      }
-    } else {
-      if (length(grep("3", steps)) != 0) {
-        foldchange <- foldchange_table[overlap$index.B, 3]
-        r_targeted_table <- cbind(ref_table[overlap$index.A, ], foldchange, mz_error, overlap$time.difference, avg_feature_table[overlap$index.B, ])
-        colnames(r_targeted_table)[match("overlap$time.difference", colnames(r_targeted_table))] <- "time_error"
-      } else {
-        r_targeted_table <- cbind(ref_table[overlap$index.A, ], mz_error, overlap$time.difference, avg_feature_table[overlap$index.B, ])
-        colnames(r_targeted_table)[match("overlap$time.difference", colnames(r_targeted_table))] <- "time_error"
-      }
+    r_targeted_table <- ref_table[overlap$index.A, ]
+    if (run_step("3")) {
+      foldchange <- foldchange_table[overlap$index.B, 3]
+      r_targeted_table <- cbind(r_targeted_table, foldchange)
     }
+    r_targeted_table <- cbind(r_targeted_table, mz_error)
+    if (!is.null(overlap$time.difference)) {
+      r_targeted_table <- cbind(r_targeted_table, time_error = overlap$time.difference)
+    }
+    r_targeted_table <- cbind(r_targeted_table, avg_feature_table[overlap$index.B, ])
 
-    # check distribution
-    if (length(grep("1", steps)) != 0) {
+    # ---- Step 1: distribution of the intensities ----
+
+    if (run_step("1")) {
       print("1. Plotting the intensity distribution of samples and qstd.")
-      outloc1 <- paste(outloc, "/step1", sep = "")
+      outloc1 <- paste0(outloc, "/step1")
       suppressWarnings(dir.create(outloc1, showWarnings = FALSE))
-      generate_distribution(targeted_table = r_targeted_table, seq = sample.mapping, outloc = outloc1, groupcheck = groupcheck, targetID = targetID, min_num_nonmissing = min_num_nonmissing)
+      generate_distribution(
+        targeted_table = r_targeted_table, seq = sample.mapping, outloc = outloc1,
+        groupcheck = groupcheck, targetID = targetID, min_num_nonmissing = min_num_nonmissing
+      )
       print("Step 1 complete")
     }
 
-    # calculate the concentration
-    if (length(grep("2", steps)) != 0) {
+    # ---- Step 2: concentrations and their distribution ----
+
+    if (run_step("2")) {
       print("2. Calculating the concentration for all samples.")
-      outloc2 <- paste(outloc, "/step2", sep = "")
+      outloc2 <- paste0(outloc, "/step2")
       suppressWarnings(dir.create(outloc2, showWarnings = FALSE))
-      final_study_qstd_conc <- calculate_concentration(targeted_table = r_targeted_table, ref = ref_table, seq = sample.mapping, outloc = outloc2)
-
-      generate_distribution_concentration(targeted_table = final_study_qstd_conc, seq = sample.mapping, outloc = outloc2, groupcheck = groupcheck, targetID = targetID, min_num_nonmissing = min_num_nonmissing)
-
+      final_study_qstd_conc <- calculate_concentration(
+        targeted_table = r_targeted_table, ref = ref_table, seq = sample.mapping, outloc = outloc2
+      )
+      generate_distribution_concentration(
+        targeted_table = final_study_qstd_conc, seq = sample.mapping, outloc = outloc2,
+        groupcheck = groupcheck, targetID = targetID, min_num_nonmissing = min_num_nonmissing
+      )
       print("Step 2 complete")
     }
 
-    # draw kegg map
-    if (length(grep("3", steps)) != 0) {
+    # ---- Step 3: KEGG maps ----
+
+    if (run_step("3")) {
       print("3. Pulling the KEGG maps out from KEGG website.")
-      outloc3 <- paste(outloc, "/step3", sep = "")
+      outloc3 <- paste0(outloc, "/step3")
       suppressWarnings(dir.create(outloc3, showWarnings = FALSE))
-      draw_keggmap(targeted_table = r_targeted_table, outloc = outloc3, foldchange.thresh = foldchange_thresh, minhit = minhit, highcolor = highcolor, lowcolor = lowcolor, percent_node = percent_node)
+      draw_keggmap(
+        targeted_table = r_targeted_table, outloc = outloc3, foldchange.thresh = foldchange_thresh,
+        minhit = minhit, highcolor = highcolor, lowcolor = lowcolor, percent_node = percent_node
+      )
       print("Step 3 complete")
     }
   }
 
-# Concentrations from the response factors of the reference samples of each batch
+# Concentrations from the response factors of the reference samples (qstd) of each batch:
+# response factor = known concentration / mean intensity in the reference samples,
+# concentration = response factor * intensity.
+# missing: largest proportion of batches without a response factor. batch_qstd_missing: in a batch, the
+# proportion of missing reference samples has to be below this limit.
+# Writes the tables to outloc and returns the concentrations of all samples.
 calculate_concentration <-
   function(targeted_table, ref, seq, outloc, missing = 0.3, batch_qstd_missing = 0.4) {
+    # last column with an m/z or time error; the next two columns are m/z and time, then the samples
     count <- max(grep("_error", colnames(targeted_table)))
 
     # summarize the number of batches
     num_batches <- length(unique(seq[, 4]))
 
-    # create list object with each batch in slot
+    # adds a table or a line of text to a file in outloc
+    write_result <- function(x, file, ...) {
+      write.table(x, paste(outloc, file, sep = "/"), sep = "\t", row.names = FALSE, ...)
+    }
+
+    # intensities in the reference samples
     qstd_sample_mapping <- seq[grepl("qstd", seq[, 3], ignore.case = TRUE), ]
     qstd_int <- targeted_table[, as.character(qstd_sample_mapping[, 1])]
 
-    # show error if number of reference samples is not 6x number of batches
-
-    print(paste("Number of batches: ", length(unique(seq[, 4])), sep = ""))
-    write.table(paste("Number of batches: ", length(unique(seq[, 4])), sep = ""), paste(outloc, "step2_summary.txt", sep = "/"), sep = "\t", row.names = FALSE, col.names = FALSE)
+    # start the summary file
+    print(paste0("Number of batches: ", num_batches))
+    write_result(paste0("Number of batches: ", num_batches), "step2_summary.txt", col.names = FALSE)
     print(paste("Number of reference standards(QSTD samples): ", ncol(qstd_int), paste = ""))
-    write.table(paste("Number of reference standards: ", ncol(qstd_int), sep = ""), paste(outloc, "step2_summary.txt", sep = "/"), sep = "\t", append = TRUE, row.names = FALSE, col.names = FALSE)
+    write_result(paste0("Number of reference standards: ", ncol(qstd_int)), "step2_summary.txt",
+      append = TRUE, col.names = FALSE
+    )
 
-    # calculating response factor
-    # create list of reference sample response factors for targeted, q-standard table
+    # ---- Mean intensity of the reference samples ----
+
+    # One column per batch. Zeros are missing values; targets with too many of them in a batch get 0.
     rf_ls <- c()
     for (ii in 1:num_batches) {
       batch_qs <- qstd_sample_mapping[qstd_sample_mapping[, 4] == ii, ]
@@ -210,25 +246,18 @@ calculate_concentration <-
     }
 
     if (num_batches > 1) {
-      # count number of zeroes in each row
+      # remove targets that are missing in too many batches or have no reference concentration
       prop_missing <- rowSums(rf_ls == 0) / num_batches
-      # samples with number of missing values above proportion theshold (Qstd) and with no reference concentration
       remove_i <- unique(c(which(prop_missing > missing), which(is.na(targeted_table[, 4]))))
-
-      # updated data after removing missing values
       if (length(remove_i) != 0) {
         rf_ls <- rf_ls[-remove_i, ]
         targeted_table <- targeted_table[-remove_i, ]
       }
 
-      # replace missing values with group average (not including zeroes)
+      # replace the missing batches by the mean of the other batches
       rf_ls[rf_ls == 0] <- NA
-      # calculate means across study
       row_means <- rowMeans(rf_ls, na.rm = TRUE)
-
-      # replace NA with row mean
       rf_ls_final <- rf_ls
-
       for (ii in 1:nrow(rf_ls)) {
         sub_rf <- rf_ls[ii, ]
         jj <- which(is.na(sub_rf), arr.ind = TRUE)
@@ -237,41 +266,44 @@ calculate_concentration <-
         }
       }
 
-      # evaluate CV
+      # coefficient of variation (%) of the batch means of each target
       cv_res <- apply(rf_ls_final, 1, sd) / rowMeans(rf_ls_final) * 100
-      print(paste("Average QSTD CV for all targets: ", round(mean(cv_res), 2), "%", sep = ""))
-      write.table(paste("Average QSTD CV for all targets: ", round(mean(cv_res), 2), "%", sep = ""), paste(outloc, "step2_summary.txt", sep = "/"), sep = "\t", append = TRUE, row.names = FALSE, col.names = FALSE)
+      print(paste0("Average QSTD CV for all targets: ", round(mean(cv_res), 2), "%"))
+      write_result(paste0("Average QSTD CV for all targets: ", round(mean(cv_res), 2), "%"), "step2_summary.txt",
+        append = TRUE, col.names = FALSE
+      )
 
       pdf(paste(outloc, "CV_distribution_Qstd_intensity.pdf", sep = "/"))
       hist(cv_res, breaks = 40, xlab = "CV", main = "Distribution of QSTD Intensity CV")
       dev.off()
 
+      # table with name, m/z and time of the target, CV and the mean of each batch
       rf_ls_final <- as.data.frame(rf_ls_final)
-      colnames(rf_ls_final) <- paste("Batch", seq(1:dim(rf_ls_final)[2]), sep = "")
+      colnames(rf_ls_final) <- paste0("Batch", seq(1:dim(rf_ls_final)[2]))
       CV <- cv_res
       qstd_avg_table <- cbind(targeted_table[, c(3, 1, 2)], CV, rf_ls_final)
-      write.table(qstd_avg_table, paste(outloc, "Batchwise_Qstd_average_intensity.txt", sep = "/"), sep = "\t", row.names = FALSE)
+      write_result(qstd_avg_table, "Batchwise_Qstd_average_intensity.txt")
     } else {
-      # samples with number of missing values above proportion theshold (Qstd) and with no reference concentration
+      # only one batch: remove targets without a reference concentration
       remove_i <- unique(c(which(is.na(targeted_table[, 4]))))
-
-      # updated data after removing missing values
       if (length(remove_i) != 0) {
         rf_ls <- rf_ls[-remove_i, ]
         targeted_table <- targeted_table[-remove_i, ]
       }
 
-      # remove all the targets with missing values
+      # remove the targets that were not found in enough reference samples
       rf_ls_final <- rf_ls[!rf_ls == 0]
       targeted_table <- targeted_table[!rf_ls == 0, ]
 
       rf_ls_final <- as.data.frame(rf_ls_final)
-      colnames(rf_ls_final) <- paste("Batch", seq(1:dim(rf_ls_final)[2]), sep = "")
+      colnames(rf_ls_final) <- paste0("Batch", seq(1:dim(rf_ls_final)[2]))
       qstd_avg_table <- cbind(targeted_table[, c(3, 1, 2)], rf_ls_final)
-      write.table(qstd_avg_table, paste(outloc, "Batchwise_Qstd_average_intensity.txt", sep = "/"), sep = "\t", row.names = FALSE)
+      write_result(qstd_avg_table, "Batchwise_Qstd_average_intensity.txt")
     }
 
-    # create rf matrix
+    # ---- Response factors ----
+
+    # concentration in the reference samples (column 4) / mean intensity, one column per batch
     rf_final <- {}
     for (ii in 1:nrow(rf_ls_final)) {
       l1 <- targeted_table[ii, 4] / rf_ls_final[ii, ]
@@ -279,11 +311,11 @@ calculate_concentration <-
     }
 
     rf_table <- cbind.data.frame(targeted_table[, c(3, 1, 2)], rf_final)
-    write.table(rf_table, paste(outloc, "Batchwise_response_factors.txt", sep = "/"), sep = "\t", row.names = FALSE)
+    write_result(rf_table, "Batchwise_response_factors.txt")
 
-    # calculate concentrations in each batch
+    # ---- Concentrations ----
 
-    # includes q-standards
+    # study and reference samples, batch by batch; the first column is only a placeholder
     res_concentrations <- data.frame(matrix(0, ncol = 1, nrow = nrow(targeted_table)))
     for (ii in 1:num_batches) {
       batch_feature_table <- targeted_table[, as.character(seq[seq[, 4] == ii, 1])]
@@ -297,21 +329,31 @@ calculate_concentration <-
 
     final_concentrations <- cbind(targeted_table[1:(count + 2)], res_concentrations)
 
-    # create sample mapping
-    sample_only_concentrations <- cbind(final_concentrations[, c(1:(count + 2))], final_concentrations[, as.character(seq[grepl("study", seq[, 3], ignore.case = TRUE), 1])])
-    sample_mean_concentration_batchwise <- final_concentrations[, c(1:(count + 2))]
+    # study samples only
+    first_columns <- 1:(count + 2)
+    study_files <- as.character(seq[grepl("study", seq[, 3], ignore.case = TRUE), 1])
+    sample_only_concentrations <- cbind(final_concentrations[, first_columns], final_concentrations[, study_files])
 
+    # mean concentration of the study samples in each batch, without the zeros
+    sample_mean_concentration_batchwise <- final_concentrations[, first_columns]
     for (ii in 1:num_batches) {
-      res_tmp <- final_concentrations[, as.character(seq[seq[, 4] == ii & grepl("study", seq[, 3], ignore.case = TRUE), 1])]
+      batch_files <- as.character(seq[seq[, 4] == ii & grepl("study", seq[, 3], ignore.case = TRUE), 1])
+      res_tmp <- final_concentrations[, batch_files]
       res_tmp[res_tmp == 0] <- NA
-      sample_mean_concentration_batchwise <- cbind(sample_mean_concentration_batchwise, apply(res_tmp, 1, mean, na.rm = TRUE))
+      sample_mean_concentration_batchwise <- cbind(
+        sample_mean_concentration_batchwise,
+        apply(res_tmp, 1, mean, na.rm = TRUE)
+      )
     }
-    colnames(sample_mean_concentration_batchwise)[(count + 3):((count + 2) + num_batches)] <- paste("Batch", seq(1:num_batches), sep = "")
-    sample_mean_concentration_batchwise[, (count + 3):((count + 2) + num_batches)][is.na(sample_mean_concentration_batchwise[, (count + 3):((count + 2) + num_batches)])] <- 0
+    batch_columns <- (count + 3):((count + 2) + num_batches)
+    colnames(sample_mean_concentration_batchwise)[batch_columns] <- paste0("Batch", seq(1:num_batches))
+    # batches without any value get 0
+    no_value <- is.na(sample_mean_concentration_batchwise[, batch_columns])
+    sample_mean_concentration_batchwise[, batch_columns][no_value] <- 0
 
-    write.table(final_concentrations, paste(outloc, "Final_concentrations_with_Qstd_and_study.txt", sep = "/"), sep = "\t", row.names = FALSE)
-    write.table(sample_only_concentrations, paste(outloc, "Final_concentrations_with_study_only.txt", sep = "/"), sep = "\t", row.names = FALSE)
-    write.table(sample_mean_concentration_batchwise, paste(outloc, "Final_average_concentrations_with_study_only.txt", sep = "/"), sep = "\t", row.names = FALSE)
+    write_result(final_concentrations, "Final_concentrations_with_Qstd_and_study.txt")
+    write_result(sample_only_concentrations, "Final_concentrations_with_study_only.txt")
+    write_result(sample_mean_concentration_batchwise, "Final_average_concentrations_with_study_only.txt")
 
     return(final_concentrations)
   }

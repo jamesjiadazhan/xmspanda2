@@ -1,27 +1,31 @@
 # Cross-validation of PLS models
 
-# k-fold cross-validated accuracy of PLS-LDA
+# Accuracy of PLS-LDA in v-fold cross-validation.
+# x: samples in rows, features in columns. y: class labels.
+# errortype: "CV" = proportion of correct predictions, "AUC" = area under the ROC curve,
+# other values = balanced accuracy (mean of the accuracies of the classes).
+# Returns mean, standard deviation and confidence limits (conflevel in percent) of the accuracy in percent.
 plsda_cv <-
   function(v, x, y, ncomp, errortype = "total", conflevel = 99) {
     num_samp <- dim(x)[1]
 
-    num_datasets <- floor(num_samp)
+    # sizes of the folds: n3 folds with n1 samples and n2 folds with n1 + 1 samples
     n1 <- floor(num_samp / v)
     n2 <- num_samp - n1 * v
     n3 <- v - n2
 
+    # ind[i] + 1 is the position of the first sample of fold i
     ind <- rep(c(n1, n1 + 1), c(n3, n2))
     ind <- diffinv(ind)
-    min_err <- 1
-    best_k <- 1
 
+    # random order of the samples
     set.seed(555)
     group <- sample(1:num_samp, num_samp, replace = FALSE)
 
-    itr <- 0
+    # ---- Accuracy of each fold ----
     plsda_error <- rep(0, v)
-    for (i in 1:v)
-    {
+    for (i in 1:v) {
+      # train with the other folds, predict the samples of this fold
       g <- group[(ind[i] + 1):ind[i + 1]]
       temptest <- x[g, ]
       temptrain <- x[-g, ]
@@ -34,8 +38,11 @@ plsda_cv <-
 
       class_names <- rownames(svm_table)
       predfit <- predfit$predclass
+
+      # accuracy for all samples
       totacc <- length(which(predfit == testclass)) / length(testclass)
 
+      # accuracy (and AUC) for each predicted class
       beracc <- {}
       auc_acc <- {}
       for (c in 1:dim(svm_table)[1]) {
@@ -48,18 +55,17 @@ plsda_cv <-
         }
       }
 
+      # balanced accuracy
       beracc <- mean(beracc, na.rm = TRUE)
 
-      if (errortype == "CV") {
-        plsda_error[i] <- (totacc * 100)
-      } else {
-        if (errortype == "AUC") {
-          plsda_error[i] <- (auc_acc * 100)
-        } else {
-          plsda_error[i] <- (beracc * 100)
-        }
-      }
+      plsda_error[i] <- 100 * case_when(
+        errortype == "CV" ~ totacc,
+        errortype == "AUC" ~ auc_acc,
+        .default = beracc
+      )
     }
+
+    # ---- Mean accuracy and confidence interval ----
     avgacc <- mean(plsda_error)
     sdacc <- sd(plsda_error)
 
@@ -71,5 +77,8 @@ plsda_cv <-
     leftconfint <- avgacc - error
     rightconfint <- avgacc + error
 
-    return(list(mean_acc = avgacc, sd_acc = sdacc, acc_each_fold = plsda_error, confint = c(leftconfint, rightconfint)))
+    return(list(
+      mean_acc = avgacc, sd_acc = sdacc, acc_each_fold = plsda_error,
+      confint = c(leftconfint, rightconfint)
+    ))
   }

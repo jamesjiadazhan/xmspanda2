@@ -9,6 +9,29 @@ test_that("optional arguments of any type can be tested", {
   expect_false(xmspanda2:::is_missing(c(NA, 1)))
 })
 
+test_that("case_when returns the first match and evaluates nothing else", {
+  sign_of <- function(x) {
+    xmspanda2:::case_when(x < 0 ~ "negative", x > 0 ~ c("positive", "large"), x == 99 ~ stop("not evaluated"), .default = "zero")
+  }
+  expect_identical(sign_of(-1), "negative")
+  expect_identical(sign_of(1), c("positive", "large"))
+  expect_identical(sign_of(0), "zero")
+  expect_true(is.na(xmspanda2:::case_when(FALSE ~ 1)))
+})
+
+test_that("get_hca accepts tables with names, mz and time", {
+  X <- exh1n1$Xmat[1:20, ]
+  X <- cbind(Name = X$Name, mz = 100 + 1:20, time = 1:20, X[, -1])
+  out <- file.path(tempdir(), "hca")
+  dir.create(out, showWarnings = FALSE)
+  wd <- setwd(out)
+  on.exit(setwd(wd))
+  pdf(NULL)
+  on.exit(dev.off(), add = TRUE)
+  res <- suppressWarnings(get_hca(X = X, Y = exh1n1$Ymat, parentoutput_dir = out))
+  expect_type(res, "list")
+})
+
 test_that("diffexp.lite selects features and restores the session", {
   wd <- getwd()
   res <- suppressWarnings(diffexp.lite(

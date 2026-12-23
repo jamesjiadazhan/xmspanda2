@@ -4,11 +4,14 @@
 # by name and missing ones are filled with NA. Names of the list are kept in the
 # column ".id".
 bind_results <- function(x) {
+  # empty elements are left out
   x <- x[lengths(x) > 0]
   if (length(x) == 0) {
     return(data.frame())
   }
   ids <- names(x)
+
+  # vectors become tables with one row; columns without names are numbered
   tables <- lapply(x, function(el) {
     if (is.data.frame(el)) {
       return(el)
@@ -17,11 +20,14 @@ bind_results <- function(x) {
     if (is.null(colnames(el))) colnames(el) <- seq_len(ncol(el))
     as.data.frame(el, stringsAsFactors = FALSE)
   })
+
+  # give all tables the same columns
   columns <- unique(unlist(lapply(tables, names)))
   tables <- lapply(tables, function(el) {
     el[setdiff(columns, names(el))] <- NA
     el[columns]
   })
+
   res <- do.call(rbind, unname(tables))
   rownames(res) <- NULL
   if (!is.null(ids)) {
@@ -30,12 +36,15 @@ bind_results <- function(x) {
   res
 }
 
-# Matrix to long format: one line per cell, column by column
+# Matrix to long format: one line per cell, column by column. Var1 and Var2 are the names (or numbers) of
+# the row and the column.
 melt_matrix <- function(x, value.name = "value") {
+  # names of the rows or columns, or their numbers if there are no names
   dim_labels <- function(labels, n) if (is.null(labels)) seq_len(n) else type_label(labels)
+  # names that are numbers become numeric, other names become a factor in the original order
   type_label <- function(labels) {
     values <- utils::type.convert(labels, as.is = TRUE)
-    if (is.character(values)) factor(labels, levels = unique(labels)) else values
+    if (is.character(values)) factor_in_order(labels) else values
   }
   res <- data.frame(
     Var1 = rep(dim_labels(rownames(x), nrow(x)), times = ncol(x)),

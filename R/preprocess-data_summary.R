@@ -1,6 +1,65 @@
 # Descriptive statistics
 
-# Mean, standard deviation and other statistics of each feature by group
+# Handle the columns "Name", "mz" and "time" of a feature table (names are not case sensitive).
+# Accepted tables: "Name" in column 1 (with or without mz and time), or mz and time in columns 1 and 2.
+# The names are written to Name_mz_time_mapping.txt in the working directory. Returns a list:
+#   table:       the table without "Name"; columns 1 and 2 are mz and time
+#   mapping:     table with Name, mz and time; NULL if the feature table has no names
+#   name_column: position of the "Name" column
+# row_names = TRUE: use the names as row names if the table has no mz and time.
+split_name_column <- function(data_matrix, row_names = FALSE) {
+  cnames <- tolower(colnames(data_matrix))
+  name_column <- grep(cnames, pattern = "^name$")
+  names_with_mz_time <- NULL
+
+  if (length(name_column) > 0) {
+    if (name_column == 1) {
+      has_mz <- length(grep(cnames, pattern = "^mz$")) > 0
+      has_time <- length(grep(cnames, pattern = "^time$")) > 0
+
+      if (!has_mz && !has_time) {
+        # only names: number the features instead of using mz and time
+        mz <- seq(1.00001, nrow(data_matrix) + 1, 1)
+        time <- seq(1.01, nrow(data_matrix) + 1, 1.00)
+        data_matrix <- as.data.frame(data_matrix)
+        Name <- as.character(data_matrix[, name_column])
+        if (row_names) {
+          rownames(data_matrix) <- Name
+        }
+        data_matrix <- cbind(mz, time, data_matrix[, -name_column])
+        names_with_mz_time <- cbind(Name, mz, time)
+      } else if (has_mz && has_time) {
+        Name <- as.character(data_matrix[, name_column])
+        data_matrix <- data_matrix[, -name_column]
+        names_with_mz_time <- cbind(Name, data_matrix$mz, data_matrix$time)
+        colnames(names_with_mz_time) <- c("Name", "mz", "time")
+      }
+    }
+  } else if (!identical(cnames[1:2], c("mz", "time"))) {
+    stop(
+      "Invalid feature table format. The format should be either Name in column A or mz and time in columns A and B. ",
+      "Please check example files."
+    )
+  }
+
+  if (!is.null(names_with_mz_time)) {
+    names_with_mz_time <- as.data.frame(names_with_mz_time)
+    data_matrix <- as.data.frame(data_matrix)
+    write.table(names_with_mz_time, file = "Name_mz_time_mapping.txt", sep = "\t", row.names = FALSE)
+  }
+  list(table = data_matrix, mapping = names_with_mz_time, name_column = name_column)
+}
+
+# Mean, standard deviation, number of samples and standard error of the intensities in one group
+summarize_group <- function(x) {
+  x <- as.numeric(as.character(x))
+  c(mean = mean(x), sd = sd(x), n = length(x), se = sd(x) / sqrt(length(x)))
+}
+
+# Mean, standard deviation, standard error and 95% confidence interval of each feature, by group.
+# Input: feature table (X or feature_table_file) and class labels (Y or class_labels_file). The table
+# is written to data_summary.txt, in the folder "Tables" if it exists. Many arguments are not used;
+# they are the same as in get_lineplots().
 get_data_summary <-
   function(X = NA, Y = NA, feature_table_file = NA, parentoutput_dir = NA,
            class_labels_file = NA, alphacol = 0.3, col_vec = NA, pairedanalysis = FALSE,
@@ -12,9 +71,9 @@ get_data_summary <-
            timeseries.lineplots = FALSE, name = NA, study.design = "oneway",
            alphabetical.order = TRUE, output.format = "pdf",
            multiple.figures.perpanel = TRUE, sizeval = 1.5, plot.height = 8, plot.width = 8) {
-    cex.val <- cex.plots
-
     analysistype <- study.design
+
+    # ---- Read the feature table and the class labels ----
 
     if (is_missing(parentoutput_dir)) {
       parentoutput_dir <- getwd()
@@ -25,424 +84,151 @@ get_data_summary <-
       data_matrix <- X
     }
     if (typeof(Y) == "logical") {
-      classlabels <- read.table(class_labels_file, sep = "\t", header = TRUE)
+      classlabels_orig <- read.table(class_labels_file, sep = "\t", header = TRUE)
     } else {
-      classlabels <- Y
+      classlabels_orig <- Y
     }
 
-    cnames <- colnames(data_matrix)
-    cnames <- tolower(cnames)
-
-    check_names <- grep(cnames, pattern = "^name$")
-
-    if (length(check_names) > 0) {
-      if (check_names == 1) {
-        check_names1 <- grep(cnames, pattern = "^mz$")
-        check_names2 <- grep(cnames, pattern = "^time$")
-
-        if (length(check_names1) < 1 & length(check_names2) < 1) {
-          mz <- seq(1.00001, nrow(data_matrix) + 1, 1)
-          time <- seq(1.01, nrow(data_matrix) + 1, 1.00)
-          check_ind <- gregexpr(cnames, pattern = "^name$")
-          check_ind <- which(check_ind > 0)
-          data_matrix <- as.data.frame(data_matrix)
-
-          Name <- as.character(data_matrix[, check_ind])
-          name <- Name
-          data_matrix <- cbind(mz, time, data_matrix[, -check_ind])
-          names_with_mz_time <- cbind(Name, mz, time)
-
-          names_with_mz_time <- as.data.frame(names_with_mz_time)
-          data_matrix <- as.data.frame(data_matrix)
-
-          write.table(names_with_mz_time, file = "Name_mz_time_mapping.txt", sep = "\t", row.names = FALSE)
-        } else {
-          if (length(check_names1) > 0 & length(check_names2) > 0) {
-            check_ind <- gregexpr(cnames, pattern = "^name$")
-            check_ind <- which(check_ind > 0)
-            Name <- as.character(data_matrix[, check_ind])
-            name <- Name
-            data_matrix <- data_matrix[, -check_ind]
-            names_with_mz_time <- cbind(Name, data_matrix$mz, data_matrix$time)
-            colnames(names_with_mz_time) <- c("Name", "mz", "time")
-            names_with_mz_time <- as.data.frame(names_with_mz_time)
-            data_matrix <- as.data.frame(data_matrix)
-            write.table(names_with_mz_time, file = "Name_mz_time_mapping.txt", sep = "\t", row.names = FALSE)
-          }
-        }
-      }
-    } else {
-      check_names1 <- grep(cnames[1], pattern = "^mz$")
-      check_names2 <- grep(cnames[2], pattern = "^time$")
-      if (length(check_names1) < 1 || length(check_names2) < 1) {
-        stop("Invalid feature table format. The format should be either Name in column A or mz and time in columns A and B. Please check example files.")
-      }
+    # the names in the table replace the argument "name"
+    features <- split_name_column(data_matrix)
+    data_matrix <- features$table
+    if (!is.null(features$mapping)) {
+      name <- features$mapping$Name
     }
 
-    sample.col.opt <- lineplot.col.opt
-
-    par(mfrow = c(1, 1), family = "sans", cex = cex.val)
-
+    par(mfrow = c(1, 1), family = "sans", cex = cex.plots)
     dir.create(parentoutput_dir, showWarnings = FALSE)
     setwd(parentoutput_dir)
 
-    data_m <- data_matrix[, -c(1:2)]
-
-    data_m <- as.matrix(data_m)
-
-    mzvec <- data_matrix[, 1]
-    rtvec <- data_matrix[, 2]
-
-    rnames <- paste(mzvec, rtvec, sep = "_")
-
+    # intensities: features in rows, samples in columns; features without names are called "mz_time"
+    data_m <- as.matrix(data_matrix[, -c(1:2)])
     if (is_missing(name[1])) {
-      rownames(data_m) <- as.character(rnames)
+      rnames <- paste(data_matrix[, 1], data_matrix[, 2], sep = "_")
     } else {
-      rownames(data_m) <- name
-
       rnames <- name
     }
+    rownames(data_m) <- rnames
 
-    classlabels_orig <- classlabels
+    # ---- Groups of the samples ----
 
-    if (analysistype == "onewayrepeat" | analysistype == "twowayrepeat" | analysistype == "onewayanovarepeat" | analysistype == "twowayanovarepeat") {
-      pairedanalysis <- TRUE
-    }
-
-    if (pairedanalysis == TRUE) {
-    }
-
-    if (dim(classlabels_orig)[2] > 2) {
-      if (analysistype == "twoway" | analysistype == "twowayrepeat" | analysistype == "twowayanova") {
-        if (alphabetical.order == FALSE) {
-          classlabels_orig[, 2] <- factor(classlabels_orig[, 2], levels = unique(classlabels_orig[, 2]))
-          classlabels_orig[, 3] <- factor(classlabels_orig[, 3], levels = unique(classlabels_orig[, 3]))
-        }
-
-        classgroup <- paste(classlabels_orig[, 2], ":", classlabels_orig[, 3], sep = "")
-        do_pca_anova <- FALSE
-      } else {
-        if (alphabetical.order == FALSE) {
-          classlabels_orig[, 2] <- factor(classlabels_orig[, 2], levels = unique(classlabels_orig[, 2]))
-        }
-
-        classgroup <- classlabels_orig[, 2]
-        do_pca_anova <- TRUE
+    # keep the order of the groups in the input file
+    two_factors <- dim(classlabels_orig)[2] > 2 && analysistype %in% c("twoway", "twowayrepeat", "twowayanova")
+    if (alphabetical.order == FALSE) {
+      classlabels_orig[, 2] <- factor_in_order(classlabels_orig[, 2])
+      if (two_factors) {
+        classlabels_orig[, 3] <- factor_in_order(classlabels_orig[, 3])
       }
+    }
 
-      col_class_levels <- levels(as.factor(classlabels_orig[, 2]))
+    # two-way designs: a group is a combination of the levels of both factors, e.g. "A:B"
+    if (two_factors) {
+      classgroup <- paste0(classlabels_orig[, 2], ":", classlabels_orig[, 3])
     } else {
-      if (alphabetical.order == FALSE) {
-        classlabels_orig[, 2] <- factor(classlabels_orig[, 2], levels = unique(classlabels_orig[, 2]))
-      }
-
       classgroup <- classlabels_orig[, 2]
-      col_class_levels <- levels(as.factor(classlabels_orig[, 2]))
-
-      do_pca_anova <- TRUE
     }
-
-    class_labels_levels <- levels(as.factor(classgroup))
-    ordered_labels <- classgroup
-
-    class_label_alphabets <- paste("C", 1:length(class_labels_levels), sep = "")
 
     if (newdevice == TRUE) {
-      fname <- paste("timeseriesplots", filename, ".pdf", sep = "")
-      pdf(fname)
+      pdf(paste0("timeseriesplots", filename, ".pdf"))
     }
 
-    if (!is_missing(sample.col.opt)) {
-      if (sample.col.opt[1] == "default") {
-        col_vec <- c(
-          "#CC0000", "#AAC000", "blue", "mediumpurple4", "mediumpurple1", "blueviolet", "cornflowerblue", "cyan4", "skyblue",
-          "darkgreen", "seagreen1", "green", "yellow", "orange", "pink", "coral1", "palevioletred2",
-          "red", "saddlebrown", "brown", "brown3", "white", "darkgray", "aliceblue",
-          "aquamarine", "aquamarine3", "bisque", "burlywood1", "lavender", "khaki3", "black"
-        )
-      } else {
-        if (sample.col.opt[1] == "topo") {
-          col_vec <- topo.colors(length(col_class_levels), alpha = alphacol)
-        } else {
-          if (sample.col.opt[1] == "heat") {
-            col_vec <- heat.colors(length(col_class_levels), alpha = alphacol)
-          } else {
-            if (sample.col.opt[1] == "rainbow") {
-              col_vec <- rainbow(length(col_class_levels), start = 0, end = alphacol)
-            } else {
-              if (sample.col.opt[1] == "terrain") {
-                col_vec <- cm.colors(length(col_class_levels), alpha = alphacol)
-              } else {
-                if (is_missing(sample.col.opt)) {
-                  col_vec <- c("black")
-                } else {
-                  if (sample.col.opt[1] == "colorblind") {
-                    if (length(col_class_levels) < 9) {
-                      col_vec <- c("#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "#E64B35FF", "grey57")
-                    } else {
-                      col_vec <- c(
-                        "#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "#E64B35B2", "#4DBBD5B2", "#00A087B2", "#3C5488B2", "#F39B7FB2", "#8491B4B2", "#91D1C2B2", "#DC0000B2", "#7E6148B2",
-                        "#374E55B2", "#DF8F44B2", "#00A1D5B2", "#B24745B2", "#79AF97B2", "#6A6599B2", "#80796BB2", "#0073C2B2", "#EFC000B2", "#868686B2", "#CD534CB2", "#7AA6DCB2", "#003C67B2", "grey57"
-                      )
-                    }
-                  } else {
-                    check_brewer <- grep(pattern = "brewer", x = sample.col.opt)
-
-                    if (length(check_brewer) > 0) {
-                      sample.col.opt_temp <- gsub(x = sample.col.opt, pattern = "brewer.", replacement = "")
-
-                      col_vec <- colorRampPalette(brewer_palette(sample.col.opt_temp))(length(col_class_levels))
-                    } else {
-                      if (sample.col.opt[1] == "journal") {
-                        col_vec <- c(
-                          "#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "#E64B35FF", "#3C5488FF", "#F39B7FFF",
-                          "#8491B4FF", "#91D1C2FF", "#DC0000FF", "#B09C85FF", "#5F559BFF",
-                          "#808180FF", "#20854EFF", "#FFDC91FF", "#B24745FF",
-                          "#374E55FF", "#8F7700FF", "#5050FFFF", "#6BD76BFF",
-                          "#E64B3519", "#4DBBD519", "#631879E5", "grey75"
-                        )
-                        if (length(class_labels_levels) < 8) {
-                          col_vec <- c("#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "grey75")
-                        } else {
-                          if (length(class_labels_levels) <= 28) {
-                            col_vec <- c(
-                              "#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "#E64B35FF", "#3C5488FF", "#F39B7FFF",
-                              "#8491B4FF", "#91D1C2FF", "#DC0000FF", "#B09C85FF", "#5F559BFF",
-                              "#808180FF", "#20854EFF", "#FFDC91FF", "#B24745FF",
-                              "#374E55FF", "#8F7700FF", "#5050FFFF", "#6BD76BFF", "#8BD76BFF",
-                              "#E64B3519", "#9DBBD0FF", "#631879E5", "#666666", "grey75"
-                            )
-                          } else {
-                            colfunc <- colorRampPalette(c("#0072B2", "#E69F00", "#009E73", "#56B4E9", "#D55E00", "#CC79A7", "grey75"))
-                            col_vec <- colfunc(length(class_labels_levels))
-
-                            col_vec <- col_vec[sample(col_vec)]
-                          }
-                        }
-                      } else {
-                        if (length(sample.col.opt) == 1) {
-                          col_vec <- rep(sample.col.opt, length(class_labels_levels))
-                        } else {
-                          if (length(sample.col.opt) >= length(class_labels_levels)) {
-                            col_vec <- sample.col.opt
-                            col_vec <- rep(col_vec, length(class_labels_levels))
-                          } else {
-                            colfunc <- colorRampPalette(sample.col.opt)
-                            col_vec <- colfunc(length(class_labels_levels))
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    } else {
-      col_vec <- c("black")
+    # The colors are not used here, but the call has to stay: with more than 28 groups, the "journal"
+    # palette draws random numbers, and later random numbers would change.
+    if (!is_missing(lineplot.col.opt)) {
+      palette_colors(lineplot.col.opt,
+        n_colors = length(levels(as.factor(classlabels_orig[, 2]))), alphacol = alphacol, custom = "ramp",
+        n_groups = length(levels(as.factor(classgroup)))
+      )
     }
 
-    ordered_labels <- {}
-    num_samps_group <- new("list")
-    num_samps_group[[1]] <- 0
-    groupwiseindex <- new("list")
-    groupwiseindex[[1]] <- 0
+    # ---- Statistics by group ----
 
-    col_vec <- alpha(colour = col_vec, alpha = alphacol)
-
-    class_col_vec <- col_vec
-    S <- new("list")
-    for (c in 1:length(class_labels_levels))
-    {
-      classlabels_index <- which(classlabels[, 2] == class_labels_levels[c])
-
-      num_samps_group[[c]] <- length(classlabels_index)
-      groupwiseindex[[c]] <- classlabels_index
-    }
-
-    sampleclass <- {}
-    patientcolors <- {}
-
-    classlabels <- as.data.frame(classlabels)
-
-    for (c in 1:length(class_labels_levels)) {
-      num_samps_group_cur <- length(which(ordered_labels == class_labels_levels[c]))
-
-      sampleclass <- c(sampleclass, rep(paste("Class", class_label_alphabets[c], sep = ""), num_samps_group_cur))
-
-      patientcolors <- c(patientcolors, rep(col_vec[c], num_samps_group[[c]]))
-    }
-
-    pca.cex.val <- point.cex.val
-
-    if (length(mzvec) > 4) {
-      max_per_row <- 3
-
-      par_rows <- ceiling(9 / max_per_row)
-    } else {
-      max_per_row <- length(mzvec)
-      par_rows <- 1
-    }
-
-    # The palette with black:
-
-    # To use for fills, add
-
-    # To use for line and point colors, add
-
-    file_ind <- 0
-    boxplots_fname <- paste("xyplots.pdf", sep = "")
-
+    # myData_sum has one row per group. After the columns with the groups, there are four columns
+    # for each feature: mean, sd, n and se (see summarize_group()).
     if (dim(data_m)[1] >= 1) {
-      t1 <- table(classgroup)
-      l1 <- levels(classgroup)
-
-      l1 <- levels(as.factor(classgroup))
-
-      patientcolors <- rep(col_vec[1:length(t1)], t1)
-
-      get_pooled_sp <- function(n1, n2, S1, S2) {
-        a <- (n1 - 1) * S1
-        b <- (n2 - 1) * S2
-        c <- (n1 + n2 - 2)
-        return((a + b) / c)
-      }
-
-      class_levels <- levels(as.factor(classlabels_orig[, 2]))
-
-      df_matrix <- {}
-
-      class_col_vec <- col_vec
-
       if (dim(classlabels_orig)[2] > 2) {
-        class_levels <- levels(as.factor(classlabels_orig[, 2]))
-        t1 <- table(classlabels_orig[, 3])
-
-        myData <- cbind(as.data.frame(classgroup), as.data.frame(classlabels_orig[, 2]), as.data.frame(classlabels_orig[, 3]), t(data_m))
-
+        # two factors, or one factor and time
+        myData <- cbind(
+          as.data.frame(classgroup), as.data.frame(classlabels_orig[, 2]), as.data.frame(classlabels_orig[, 3]),
+          t(data_m)
+        )
         myData <- as.data.frame(myData)
 
         if (alphabetical.order == FALSE) {
-          myData[, 2] <- factor(myData[, 2], levels = unique(myData[, 2]))
-          myData[, 3] <- factor(myData[, 3], levels = unique(myData[, 3]))
-          t1 <- table(myData[, 3])
+          myData[, 2] <- factor_in_order(myData[, 2])
+          myData[, 3] <- factor_in_order(myData[, 3])
         }
 
         myData_sum <- do.call(data.frame, aggregate(list(myData[, -c(1:3)]),
-          by = list(myData[, 2], myData[, 3]),
-          FUN = function(x) {
-            x <- as.numeric(as.character(x))
-
-            c(mean = mean(x), sd = sd(x), n = length(x), se = sd(x) / sqrt(length(x)))
-          }
+          by = list(myData[, 2], myData[, 3]), FUN = summarize_group
         ))
 
-        label_inc_list <- seq(3, dim(myData_sum)[2], 4)
-
-        pch_vec <- c(19, 17, 23, 22, 13, 0:12)
-
         if (output.format == "pdf") {
-          par(mfrow = c(2, 4), family = "sans", cex = cex.val)
+          par(mfrow = c(2, 4), family = "sans", cex = cex.plots)
         }
 
-        plot_res <- lapply(seq(3, dim(myData_sum)[2], 4), function(pc) {
+        # one table per feature, with the 95% confidence interval of the mean
+        first_columns <- seq(3, dim(myData_sum)[2], 4)
+        summary_tables <- lapply(first_columns, function(pc) {
           df.summary <- myData_sum[, c(pc:(pc + 3), 1, 2)]
-
-          get_label_ind <- which(label_inc_list == pc)
-          if (pairedanalysis == FALSE) {
-            if (error.bar == FALSE) {
-            } else {
-            }
-          } else {
-            if (error.bar == FALSE) {
-              mzname <- paste(rnames[get_label_ind], " distribution in each group using ", filename, " feats vs time", sep = "")
-            } else {
-              mzname <- paste(rnames[get_label_ind], " distribution 95% confidence interval in each group using ", filename, " feats vs time", sep = "")
-            }
-          }
-
-          mzname <- rnames[get_label_ind]
-
           colnames(df.summary) <- c("Intensity", "sd", "number", "se", "Class", "time")
           ymax <- df.summary$Intensity + 1.96 * df.summary$se
-
           ymin <- df.summary$Intensity - 1.96 * df.summary$se
 
-          df_write_temp <- cbind(mzname, df.summary[, c(5, 6, 3, 1, 2, 4)], ymin, ymax)
-          colnames(df_write_temp) <- c("Name", "Class", "time", "Number of subjects", "mean", "Std.deviation", "Std.error", "lower.limit.95%CI", "upper.limit.95%CI")
-
-          return(df_write_temp)
+          feature <- rnames[which(first_columns == pc)]
+          res <- cbind(feature, df.summary[, c("Class", "time", "number", "Intensity", "sd", "se")], ymin, ymax)
+          colnames(res) <- c(
+            "Name", "Class", "time", "Number of subjects", "mean", "Std.deviation", "Std.error",
+            "lower.limit.95%CI", "upper.limit.95%CI"
+          )
+          return(res)
         })
       } else {
         # one-way anova or one-way with repeated measures
-        class_levels <- levels(as.factor(classgroup))
-        t1 <- table(classgroup)
-
         myData <- cbind(as.data.frame(classgroup), as.data.frame(classlabels_orig[, 2]), t(data_m))
-
         myData <- as.data.frame(myData)
 
         if (alphabetical.order == FALSE) {
-          myData[, 2] <- factor(myData[, 2], levels = unique(myData[, 2]))
+          myData[, 2] <- factor_in_order(myData[, 2])
         }
 
         myData_sum <- do.call(data.frame, aggregate(list(myData[, -c(1:2)]),
-          by = list(myData[, 2]),
-          FUN = function(x) {
-            x <- as.numeric(as.character(x))
-            c(mean = mean(x), sd = sd(x), n = length(x), se = sd(x) / sqrt(length(x)))
-          }
+          by = list(myData[, 2]), FUN = summarize_group
         ))
 
-        label_inc_list <- seq(2, dim(myData_sum)[2], 4)
-
-        plot_res <- lapply(seq(2, dim(myData_sum)[2], 4), function(pc) {
+        # one table per feature, with the 95% confidence interval of the mean
+        first_columns <- seq(2, dim(myData_sum)[2], 4)
+        summary_tables <- lapply(first_columns, function(pc) {
           df.summary <- myData_sum[, c(pc:(pc + 3), 1)]
-
-          get_label_ind <- which(label_inc_list == pc)
-
-          mzname <- rnames[get_label_ind]
           colnames(df.summary) <- c("Intensity", "sd", "number", "se", "Class")
-          df.summary <- as.data.frame(df.summary)
-
           ymax <- df.summary$Intensity + 1.96 * df.summary$se
-
           ymin <- df.summary$Intensity - 1.96 * df.summary$se
 
-          df_write_temp <- cbind(mzname, df.summary[, c(5, 3, 1, 2, 4)], ymin, ymax)
-
-          colnames(df_write_temp) <- c("Name", "Class", "Number of subjects", "mean", "Std.deviation", "Std.error", "lower.limit.95%CI", "upper.limit.95%CI")
-          return(df_write_temp)
+          feature <- rnames[which(first_columns == pc)]
+          res <- cbind(feature, df.summary[, c("Class", "number", "Intensity", "sd", "se")], ymin, ymax)
+          colnames(res) <- c(
+            "Name", "Class", "Number of subjects", "mean", "Std.deviation", "Std.error",
+            "lower.limit.95%CI", "upper.limit.95%CI"
+          )
+          return(res)
         })
       }
 
-      var_sum_mat <- {}
+      # ---- Write the table ----
 
-      var_sum_mat <- bind_results(plot_res)
-
-      if (dir.exists("Tables")) {
-        write.table(var_sum_mat, file = "Tables/data_summary.txt", sep = "\t", row.names = FALSE)
-      } else {
-        write.table(var_sum_mat, file = "data_summary.txt", sep = "\t", row.names = FALSE)
-      }
+      var_sum_mat <- bind_results(summary_tables)
+      output_file <- if (dir.exists("Tables")) "Tables/data_summary.txt" else "data_summary.txt"
+      write.table(var_sum_mat, file = output_file, sep = "\t", row.names = FALSE)
     }
   }
 
 # Mean without missing values
 do_mean <-
   function(x) {
-    mean_val <- mean(x, na.rm = TRUE)
-    return(mean_val)
+    mean(x, na.rm = TRUE)
   }
 
 # Relative standard deviation in percent
 do_rsd <-
   function(x) {
-    sd_val <- sd(x, na.rm = TRUE)
-    mean_val <- mean(x, na.rm = TRUE)
-    cv_val <- 100 * (sd_val / (mean_val))
-
-    return(cv_val)
+    100 * (sd(x, na.rm = TRUE) / mean(x, na.rm = TRUE))
   }

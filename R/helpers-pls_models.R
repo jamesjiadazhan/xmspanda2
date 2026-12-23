@@ -2,8 +2,11 @@
 # have the elements X, Y, ncomp, variates$X, variates$Y, loadings$X, loadings$Y,
 # so all plotting and export functions can use them in the same way.
 
+# Names of the components: comp1, comp2, ...
 component_names <- function(n) paste0("comp", seq_len(n))
 
+# PCA of a table with samples in rows and variables in columns. Missing values are allowed.
+# x and variates$X are the scores, rotation and loadings$X the loadings.
 fit_pca <- function(X, ncomp = 2, center = TRUE, scale = TRUE) {
   X <- as.matrix(X)
   if (is.null(rownames(X))) rownames(X) <- seq_len(nrow(X))
@@ -13,11 +16,14 @@ fit_pca <- function(X, ncomp = 2, center = TRUE, scale = TRUE) {
   if (scale && any(!is.finite(attr(X, "scaled:scale")) | attr(X, "scaled:scale") == 0)) {
     stop("PCA: remove the features without any variation, or set scale = FALSE.", call. = FALSE)
   }
+
   if (anyNA(X)) {
     res <- nipals_pca(X, ncomp)
   } else {
     res <- svd(X, nu = 0, nv = ncomp)
   }
+
+  # scores (missing values count as 0) and the proportion of the variance of each component
   pc <- paste0("PC", seq_len(ncomp))
   loadings <- res$v
   dimnames(loadings) <- list(colnames(X), pc)
@@ -34,12 +40,14 @@ fit_pca <- function(X, ncomp = 2, center = TRUE, scale = TRUE) {
   )
 }
 
-# PCA for a scaled matrix with missing values (NIPALS algorithm)
+# PCA for a scaled matrix with missing values (NIPALS algorithm). Returns the loadings (v) and the
+# singular values (d) like svd().
 nipals_pca <- function(X, ncomp, max_iter = 500, tol = 1e-9) {
   observed <- !is.na(X)
   if (any(colSums(observed) == 0) || any(rowSums(observed) == 0)) {
     stop("PCA: some rows or columns have only missing values.", call. = FALSE)
   }
+  # start with the variable that has the fewest missing values
   start <- which.max(colSums(observed))
   X[!observed] <- 0
   loadings <- matrix(0, ncol(X), ncomp)
@@ -47,12 +55,14 @@ nipals_pca <- function(X, ncomp, max_iter = 500, tol = 1e-9) {
   for (h in seq_len(ncomp)) {
     score <- X[, start]
     loading <- rep(1 / ncol(X)^1.5, ncol(X))
+    # estimate loadings and scores from each other until they do not change
     for (i in seq_len(max_iter)) {
       previous <- loading
       loading <- unit_vector(c(crossprod(X, score)) / c(crossprod(observed, score^2)))
       score <- c(X %*% loading) / c(observed %*% loading^2)
       if (sum((loading - previous)^2) <= tol) break
     }
+    # remove this component before the next one is calculated
     X <- (X - tcrossprod(score, loading)) * observed
     loadings[, h] <- loading
     scores[, h] <- score
@@ -60,12 +70,14 @@ nipals_pca <- function(X, ncomp, max_iter = 500, tol = 1e-9) {
   list(v = loadings, d = sqrt(colSums(scores^2)))
 }
 
+# Center and (optionally) scale the columns; columns without variation become 0
 scale_columns <- function(X, scale = TRUE) {
   X <- scale(as.matrix(X), center = TRUE, scale = scale)
   X[is.nan(X)] <- 0
   X
 }
 
+# Vector with length 1 and the same direction
 unit_vector <- function(x) x / sqrt(sum(x^2))
 
 # Keep the n largest absolute values and shrink them by the largest dropped one
@@ -82,6 +94,7 @@ soft_threshold <- function(x, n) {
 # variables with a non-zero loading in each component. With `subject`, only the
 # within-subject variation is used (repeated measures).
 fit_pls <- function(X, Y, ncomp = 2, keepX = NULL, subject = NULL, scale = TRUE, tol = 1e-6, max_iter = 100) {
+  # check the input and add missing names
   X <- as.matrix(X)
   Y <- as.matrix(Y)
   if (is.null(colnames(X))) colnames(X) <- paste0("X", seq_len(ncol(X)))
@@ -91,6 +104,7 @@ fit_pls <- function(X, Y, ncomp = 2, keepX = NULL, subject = NULL, scale = TRUE,
   if (!is.numeric(X) || !is.numeric(Y)) stop("'X' and 'Y' must be numeric.", call. = FALSE)
   if (anyNA(X)) stop("PLS: missing values have to be replaced first.", call. = FALSE)
   if (ncomp > min(dim(X))) stop("'ncomp' should not be larger than ", min(dim(X)), call. = FALSE)
+
   if (!is.null(subject)) {
     X <- within_subject_variation(X, data.frame(subject))
     Y <- within_subject_variation(Y, data.frame(subject))
@@ -100,7 +114,13 @@ fit_pls <- function(X, Y, ncomp = 2, keepX = NULL, subject = NULL, scale = TRUE,
   sparse <- !is.null(keepX)
   keepX <- if (sparse) pmin(rep_len(keepX, ncomp), ncol(X)) else rep(ncol(X), ncomp)
 
-  new_matrix <- function(M, margin) matrix(NA_real_, dim(M)[margin], ncomp, dimnames = list(dimnames(M)[[margin]], component_names(ncomp)))
+  # empty matrix with one column per component and the rows (margin 1) or columns (margin 2) of M
+  new_matrix <- function(M, margin) {
+    matrix(NA_real_, dim(M)[margin], ncomp,
+      dimnames = list(dimnames(M)[[margin]], component_names(ncomp))
+    )
+  }
+  # loadings of X (a) and Y (b), scores of X (t) and Y (u)
   a <- new_matrix(X, 2)
   b <- new_matrix(Y, 2)
   t <- new_matrix(X, 1)
@@ -108,11 +128,13 @@ fit_pls <- function(X, Y, ncomp = 2, keepX = NULL, subject = NULL, scale = TRUE,
   Xh <- X
   Yh <- Y
   for (h in seq_len(ncomp)) {
+    # start values of the loadings: first singular vectors of the covariance of X and Y
     start <- svd(crossprod(Xh, Yh), nu = 1, nv = 1)
     ah <- start$u[, 1]
     bh <- start$v[, 1]
     th <- Xh %*% ah
     uh <- Yh %*% bh
+    # improve loadings and scores until they do not change; small loadings of X become 0
     for (i in seq_len(max_iter + 1)) {
       a_old <- ah
       b_old <- bh
@@ -126,7 +148,7 @@ fit_pls <- function(X, Y, ncomp = 2, keepX = NULL, subject = NULL, scale = TRUE,
     b[, h] <- bh
     t[, h] <- th
     u[, h] <- uh
-    # deflation (regression mode)
+    # deflation (regression mode): remove this component from X and Y
     Xh <- Xh - th %*% (crossprod(th, Xh) / sum(th^2))
     Yh <- Yh - th %*% (crossprod(th, Yh) / sum(th^2))
   }
@@ -139,7 +161,7 @@ fit_pls <- function(X, Y, ncomp = 2, keepX = NULL, subject = NULL, scale = TRUE,
   )
 }
 
-# (Sparse) PLS discriminant analysis
+# (Sparse) PLS discriminant analysis: PLS with one 0/1 column per class as Y
 fit_plsda <- function(X, Y, ncomp = 2, keepX = NULL) {
   Y <- factor(Y)
   if (nlevels(Y) < 2) stop("'Y' should be a factor with more than one level", call. = FALSE)
@@ -166,6 +188,7 @@ within_subject_variation <- function(X, design) {
   if (any(table(subject) == 1)) {
     stop("Multilevel analysis can only be performed when all samples are repeated at least once.", call. = FALSE)
   }
+  # matrix like X with the mean of the group of each row
   group_means <- function(group) {
     group <- factor(group)
     rowsum(X, group)[as.character(group), , drop = FALSE] / as.vector(table(group)[as.character(group)])
@@ -173,7 +196,9 @@ within_subject_variation <- function(X, design) {
   if (ncol(design) < 3) {
     res <- X - group_means(subject)
   } else {
-    res <- X + group_means(subject) - group_means(paste0(subject, design[, 2])) - group_means(paste0(subject, design[, 3])) +
+    # also remove the interaction of the subject with each factor, but keep the effects of the factors
+    res <- X + group_means(subject) -
+      group_means(paste0(subject, design[, 2])) - group_means(paste0(subject, design[, 3])) +
       group_means(design[, 2]) + group_means(design[, 3])
     res <- sweep(res, 2, 2 * colMeans(X))
   }
@@ -184,7 +209,9 @@ within_subject_variation <- function(X, design) {
 # Variable importance in projection, one column per component
 vip_scores <- function(model) {
   weights <- model$loadings$X
+  # variance of Y explained by each component
   explained <- colSums(cor(model$Y, model$variates$X)^2)
+  # squared weights, averaged over the components 1 to h
   vip <- vapply(seq_len(model$ncomp), function(h) {
     k <- seq_len(h)
     c(weights[, k, drop = FALSE]^2 %*% explained[k]) / sum(explained[k])
@@ -197,6 +224,7 @@ vip_scores <- function(model) {
 # Predicted Y for new samples (array: samples, columns of Y, components), and
 # their scores
 predict.xmspanda_pls <- function(object, newdata, ...) {
+  # scale the new data like the training data
   X <- object$X
   Y <- object$Y
   newdata <- as.matrix(newdata)
@@ -205,10 +233,14 @@ predict.xmspanda_pls <- function(object, newdata, ...) {
     newdata <- sweep(newdata, 2, attr(X, "scaled:scale"), "/")
     newdata[!is.finite(newdata)] <- 0
   }
+
+  # weights (W) and the regression coefficients of X (P) and Y (C) on the scores
   scores <- object$variates$X
   W <- object$loadings$X
   P <- crossprod(X, scores) %*% diag(1 / colSums(scores^2), object$ncomp)
   C <- crossprod(Y, scores) %*% diag(1 / colSums(scores^2), object$ncomp)
+
+  # prediction with the components 1 to h, in the original units of Y
   sd_y <- if (object$scale) attr(Y, "scaled:scale") else rep(1, ncol(Y))
   res <- vapply(seq_len(object$ncomp), function(h) {
     k <- seq_len(h)
@@ -230,9 +262,11 @@ predict.xmspanda_plsda <- function(object, newdata, ncomp = object$ncomp, ...) {
   train <- object$variates$X[, k, drop = FALSE]
   new_scores <- NextMethod()$variates[, k, drop = FALSE]
   group <- object$class
+  # centers of the classes and pooled covariance matrix of the scores
   centers <- rowsum(train, group) / as.vector(table(group))
   pooled <- crossprod(train - centers[as.integer(group), , drop = FALSE]) / nrow(train)
   inverse <- solve(pooled)
+  # row number of the nearest center for each new sample
   nearest <- apply(new_scores, 1, function(x) {
     difference <- sweep(centers, 2, x)
     products <- difference %*% inverse %*% t(difference)
@@ -248,7 +282,14 @@ pls_performance <- function(model, folds) {
   X <- unclass(model$X)
   Y <- unclass(model$Y)
   ncomp <- model$ncomp
-  folds <- if (folds >= n) as.list(seq_len(n)) else split(sample(seq_len(n)), rep(seq_len(folds), length.out = n))
+  # row numbers of the test samples in each fold; leave-one-out if there are not enough samples
+  if (folds >= n) {
+    folds <- as.list(seq_len(n))
+  } else {
+    folds <- split(sample(seq_len(n)), rep(seq_len(folds), length.out = n))
+  }
+
+  # residual sum of squares of the model with 0, 1, 2, ... components
   rss <- c(n - 1, numeric(ncomp))
   residual <- Y
   for (h in seq_len(ncomp)) {
@@ -256,6 +297,9 @@ pls_performance <- function(model, folds) {
     residual <- residual - score %*% crossprod(score, residual) / sum(score^2)
     rss[h + 1] <- sum(residual^2)
   }
+
+  # Predict the samples of each fold. The components are fitted one after the other to the data that is
+  # left (deflation), so `observed` has the residuals before each component.
   predicted <- observed <- matrix(NA_real_, n, ncomp)
   for (omit in folds) {
     X_train <- X[-omit, , drop = FALSE]
@@ -263,6 +307,7 @@ pls_performance <- function(model, folds) {
     X_test <- X[omit, , drop = FALSE]
     Y_test <- Y[omit, , drop = FALSE]
     for (h in seq_len(ncomp)) {
+      # variables without variation in the training samples can not be used
       varying <- apply(X_train, 2, var) > .Machine$double.eps
       fold_model <- fit_pls(X_train[, varying, drop = FALSE], Y_train, ncomp = 1, scale = model$scale)
       Y_hat <- predict.xmspanda_pls(fold_model, X_test[, varying, drop = FALSE])$predict[, , 1]
@@ -270,6 +315,8 @@ pls_performance <- function(model, folds) {
       Y_score <- fold_model$variates$Y[, 1]
       observed[omit, h] <- Y_test
       predicted[omit, h] <- Y_hat
+
+      # remove the component from the training and test samples
       loading <- crossprod(X_train, Y_score) / sum(Y_score^2)
       test_score <- X_test[, varying, drop = FALSE] %*% fold_model$loadings$X[, 1]
       X_train <- X_train - score %*% t(loading)
@@ -278,6 +325,8 @@ pls_performance <- function(model, folds) {
       Y_test <- Y_test - Y_hat
     }
   }
+
+  # PRESS: sum of the squared prediction errors
   press <- colSums((observed - predicted)^2)
   rbind(R2 = c(cor(Y, predicted))^2, Q2 = 1 - press / rss[seq_len(ncomp)], MSEP = press / n)
 }
@@ -285,16 +334,19 @@ pls_performance <- function(model, folds) {
 # Remove the variation of X that is orthogonal to a numeric response (orthogonal
 # signal correction with one component)
 remove_orthogonal_variation <- function(X, y) {
+  # weights, scores and loadings of the first PLS component
   Xc <- scale(X, scale = FALSE)
   w <- unit_vector(c(crossprod(Xc, y - mean(y))))
   score <- c(Xc %*% w)
   p <- c(crossprod(Xc, score)) / sum(score^2)
+  # part of the loadings that is orthogonal to the weights
   w_orthogonal <- p - sum(w * p) * w
   t_orthogonal <- X %*% w_orthogonal
   X - tcrossprod(t_orthogonal, crossprod(X, t_orthogonal) / sum(t_orthogonal^2))
 }
 
-# PLS regression with the SIMPLS algorithm (de Jong, 1993) and unit scores
+# PLS regression with the SIMPLS algorithm (de Jong, 1993) and weights of length 1.
+# Returns the weights (R), scores, regression coefficients of Y on the scores (Q) and the column means.
 simpls <- function(X, Y, ncomp) {
   X <- as.matrix(X)
   Y <- as.matrix(Y)
@@ -302,6 +354,7 @@ simpls <- function(X, Y, ncomp) {
   mean_y <- colMeans(Y)
   X <- sweep(X, 2, mean_x)
   Y <- sweep(Y, 2, mean_y)
+  # S: covariance of X and Y, R: weights, V: orthogonal basis of the loadings
   S <- crossprod(X, Y)
   R <- V <- matrix(0, ncol(X), ncomp)
   scores <- matrix(0, nrow(X), ncomp)
@@ -313,6 +366,7 @@ simpls <- function(X, Y, ncomp) {
     loading <- c(crossprod(X, score)) / sum(score^2)
     if (h > 1) loading <- loading - c(V %*% crossprod(V, loading))
     V[, h] <- unit_vector(loading)
+    # remove the direction of this component from the covariance
     S <- S - V[, h] %*% crossprod(V[, h], S)
     R[, h] <- r
     scores[, h] <- score
@@ -332,6 +386,8 @@ pls_lda <- function(Xtrain, Ytrain, Xtest, ncomp, nruncv = 0) {
   indicator <- vapply(levels(Ytrain), function(l) as.numeric(Ytrain == l), numeric(length(Ytrain)))
   # one column is redundant with two classes
   if (nlevels(Ytrain) == 2) indicator <- matrix(as.integer(Ytrain), ncol = 1)
+
+  # the scores of the components are the variables of the discriminant analysis
   model <- simpls(Xtrain, indicator, ncomp)
   train <- as.data.frame(model$scores)
   test <- as.data.frame(sweep(as.matrix(Xtest), 2, model$mean_x) %*% model$R)
@@ -339,7 +395,7 @@ pls_lda <- function(Xtrain, Ytrain, Xtest, ncomp, nruncv = 0) {
   list(predclass = predict(classifier, test)$class, ncomp = ncomp, model = model, classifier = classifier)
 }
 
-# Random splits (columns) used to choose the number of components
+# Random splits used to choose the number of components: each column has the rows of one training set
 training_splits <- function(n, n_run, alpha) {
   as.data.frame(vapply(seq_len(n_run), function(i) sample(n, floor(n * alpha)), integer(floor(n * alpha))))
 }
@@ -350,6 +406,7 @@ choose_pls_lda_ncomp <- function(Xtrain, Ytrain, ncomp, nruncv = 20, alpha = 2 /
   if (identical(as.numeric(ncomp), 1)) {
     return(1)
   }
+  # rows: numbers of components, columns: random splits
   errors <- vapply(training_splits(nrow(Xtrain), nruncv, alpha), function(id) {
     vapply(ncomp, function(h) {
       res <- pls_lda(Xtrain[id, , drop = FALSE], Ytrain[id], Xtrain[-id, , drop = FALSE], ncomp = h)
@@ -364,6 +421,7 @@ choose_pls_ncomp <- function(Xtrain, Ytrain, ncomp, nruncv = 20, alpha = 2 / 3) 
   if (identical(as.numeric(ncomp), 1)) {
     return(1)
   }
+  # rows: numbers of components, columns: random splits
   errors <- vapply(training_splits(nrow(Xtrain), nruncv, alpha), function(id) {
     model <- simpls(Xtrain[id, , drop = FALSE], Ytrain[id], max(ncomp))
     vapply(ncomp, function(h) {

@@ -35,7 +35,7 @@ Some methods need one more package. If it is missing, xmspanda2 tells you what t
 | Imputation: `"knn"`, `"bpca"`, `"randomforest"` | impute, pcaMethods, randomForest |
 | Normalization: `"vsn_norm"`, `"sva_norm"` | vsn, sva |
 | Partial correlation networks (`networktype = "GGM"`) | corpcor, GeneNet |
-| Differential networks, module preservation | WGCNA, circlize, corrplot |
+| Differential networks, module preservation | WGCNA, corrplot |
 | Checks of Cox models, LASSO | survminer, glmnet |
 | KEGG downloads and maps | KEGGREST, pathview |
 | Shiny apps | shiny, shinyjs, shinyBS, shinyWidgets, shinycssloaders, colourpicker, DT, plotly, R.utils |
@@ -88,6 +88,12 @@ The feature table has the columns `mz` and `time` (or `Name`), followed by one c
 Scripts for xmsPANDA work after replacing `library(xmsPANDA)` with `library(xmspanda2)`.
 
 ## Changes
+
+### 2.0.2
+
+- The code was reorganized and commented. Long `if`/`else` chains use a small `case_when()` helper (same notation as in dplyr, but no new dependency), repeated blocks are now functions, unused code was removed, and everything is formatted with styler. The arguments and results of the functions did not change.
+- The package circlize is no longer needed.
+- Fixed: `get_hca()` stopped with an error for feature tables with the three columns Name, mz and time. xmsPANDA has the same bug.
 
 ### 2.0.1
 

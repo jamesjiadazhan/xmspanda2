@@ -1,5 +1,23 @@
 # Normalization methods; features are in rows and samples in columns
 
+# Treatment groups for EigenMS and SVA from the table of class labels.
+# Column 1 = sample; paired data: column 2 = subject; next column = factor 1 (and factor 2).
+# Methods for two factors use the combinations of both factors as groups.
+get_treatment_groups <- function(classlabels, featselmethod, pairedanalysis) {
+  if (dim(classlabels)[2] <= 2 || is_missing(featselmethod)) {
+    return(as.factor(classlabels[, 2]))
+  }
+
+  factor1_column <- if (pairedanalysis == FALSE) 2 else 3
+  if (featselmethod %in% c("limma2way", "limma2wayrepeat", "lm2wayanova", "lm2wayanovarepeat")) {
+    as.factor(paste0(classlabels[, factor1_column], ":", classlabels[, factor1_column + 1]))
+  } else if (featselmethod %in% c("limma1way", "limma1wayrepeat", "lm1wayanova", "lm1wayanovarepeat")) {
+    as.factor(classlabels[, factor1_column])
+  } else {
+    as.factor(classlabels[, 2])
+  }
+}
+
 # log2(x + constant)
 do_log2transform_norm <-
   function(data_m, log2.transform.constant = 1) {
@@ -10,7 +28,6 @@ do_log2transform_norm <-
 # Autoscaling: mean 0 and standard deviation 1 for each feature
 do_znormtransform_norm <-
   function(data_m) {
-    # autoscaling; z-scaling
     data_m <- scale(t(data_m))
     data_m <- t(data_m)
     return(data_m)
@@ -26,14 +43,14 @@ do_medcenter_norm <-
     return(data_m)
   }
 
-# Pareto scaling: divide by the square root of the standard deviation
+# Pareto scaling: subtract the mean and divide by the square root of the standard deviation of each feature
 do_paretoscaling_norm <-
   function(data_m) {
-    # pareto scaling
     data_m <- apply(data_m, 1, function(x) {
       (x - mean(x)) / sqrt(sd(x))
     })
 
+    # scale all values by the mean absolute value and add a constant, so that they are positive
     data_m <- data_m / mean(abs(data_m))
     data_m <- data_m + 1000
     data_m <- t(data_m)
@@ -41,10 +58,9 @@ do_paretoscaling_norm <-
     return(data_m)
   }
 
-# Range scaling: divide by the range of each feature
+# Range scaling: scale each feature to the range 0 to 1
 do_rangescaling_norm <-
   function(data_m) {
-    # range scaling
     data_m <- apply(data_m, 1, function(x) {
       (x - min(x)) / (max(x) - min(x))
     })
@@ -62,6 +78,7 @@ do_minmax <-
       if (minx != maxx) {
         (((x - min(x, na.rm = TRUE)) / (max(x, na.rm = TRUE) - min(x, na.rm = TRUE))) * (newmax - newmin)) + newmin
       } else {
+        # all values are equal: the result is 0
         (x - min(x, na.rm = TRUE)) / (max(x, na.rm = TRUE) - min(x, na.rm = TRUE) + 1)
       }
     })
@@ -92,7 +109,10 @@ do_cubicspline_norm <-
   }
 
 # Fits splines between the quantiles of each sample and a target distribution
-# (from the Bioconductor package affy, LGPL)
+# (from the Bioconductor package affy, LGPL).
+# target: target distribution, by default the geometric mean of each feature. samples: number (or
+# proportion) of quantiles. fit.iters: number of splines per sample; the quantiles are shifted in
+# each iteration and the mean of the splines is used. converge: include the first and last value.
 normalize.qspline <-
   function(x, target = NULL, samples = NULL, fit.iters = 5, min.offset = 5,
            spline.method = "natural", smooth = TRUE, spar = 0, p.min = 0,
@@ -108,9 +128,13 @@ normalize.qspline <-
     } else if (samples < 1) {
       samples <- round(samples * x.n)
     }
+
+    # quantiles that are used for the splines
     p <- (1:samples) / samples
     p <- p[which(p <= p.max) & which(p >= p.min)]
     samples <- length(p)
+
+    # positions of the quantiles in the sorted target and their shift between the iterations
     k <- fit.iters
     if (na.rm == TRUE) {
       y.n <- sum(!is.na(target))
@@ -133,6 +157,8 @@ normalize.qspline <-
     if (verbose == TRUE) {
       print(paste("samples=", samples, "k=", k, "first=", py.inds[1]))
     }
+
+    # ---- Fit the splines for each sample ----
     for (i in 1:m) {
       if (na.rm == TRUE) {
         x.valid <- which(!is.na(x[, i]))
@@ -140,6 +166,8 @@ normalize.qspline <-
         x.valid <- 1:x.n
       }
       x.n <- length(x.valid)
+
+      # positions of the quantiles in the sorted sample and their shift
       px.inds <- as.integer(p * x.n)
       x.offset <- round(px.inds[1] / fit.iters)
       if (x.offset <= min.offset) {
@@ -150,6 +178,8 @@ normalize.qspline <-
       x.order <- order(x[, i])
       y.inds <- py.inds
       x.inds <- px.inds
+
+      # each iteration adds 1/k of the prediction of its spline
       for (j in 1:k) {
         y.inds <- y.inds - y.offset[j]
         x.inds <- x.inds - x.offset[j]
@@ -170,6 +200,8 @@ normalize.qspline <-
             tx.inds <- c(tx.inds, x.n)
           }
         }
+
+        # quantiles of the target and of the sample
         qy <- target[y.order[ty.inds]]
         qx <- x[x.order[tx.inds], i]
         if (smooth == TRUE) {
@@ -177,11 +209,10 @@ normalize.qspline <-
           qx <- sspl$x
           qy <- sspl$y
         }
+
+        # normalized values = prediction of the spline
         fcn <- splinefun(qx, qy, method = spline.method)
-        fx[x.valid, i] <- fx[x.valid, i] + fcn(x[
-          x.valid,
-          i
-        ]) / k
+        fx[x.valid, i] <- fx[x.valid, i] + fcn(x[x.valid, i]) / k
       }
       if (na.rm == TRUE) {
         invalid <- which(is.na(x[, i]))
@@ -191,7 +222,7 @@ normalize.qspline <-
     return(fx)
   }
 
-# Total ion intensity normalization
+# Total ion intensity normalization: divide each sample by the ratio of its total and median intensity
 do_TIC_norm <-
   function(data_m) {
     sum_int <- apply(data_m, 2, function(x) {
@@ -206,9 +237,11 @@ do_TIC_norm <-
     return(data_m)
   }
 
-# MS total useful signal: like TIC, but only with features detected in nearly all samples
+# MS total useful signal: like TIC, but the total intensity includes only the features that are
+# detected in nearly all samples
 do_MSTUS_norm <-
   function(data_m, missing.val = 0) {
+    # number of samples in which each feature is detected
     total_sigs <- apply(data_m, 1, function(x) {
       if (!is_missing(missing.val)) {
         return(length(which(x > missing.val)))
@@ -217,29 +250,15 @@ do_MSTUS_norm <-
       }
     })
 
-    useful_metabs_1 <- which(total_sigs >= dim(data_m)[2])
-
-    useful_metabs_2 <- which(total_sigs >= dim(data_m)[2] * 0.95)
-
-    if (length(useful_metabs_1) > 0) {
-      data_useful <- data_m[useful_metabs_1, ]
-    } else {
-      if (length(useful_metabs_2) > 0) {
-        data_useful <- data_m[useful_metabs_2, ]
-      } else {
-        useful_metabs_3 <- which(total_sigs >= dim(data_m)[2] * 0.9)
-
-        if (length(useful_metabs_3) > 0) {
-          data_useful <- data_m[useful_metabs_3, ]
-        } else {
-          useful_metabs_4 <- which(total_sigs >= dim(data_m)[2] * 0.8)
-
-          if (length(useful_metabs_4) > 0) {
-            data_useful <- data_m[useful_metabs_4, ]
-          }
-        }
+    # features detected in all samples; if there are none, in 95%, 90% or 80% of the samples
+    for (min_detected in c(1, 0.95, 0.9, 0.8)) {
+      useful_metabs <- which(total_sigs >= dim(data_m)[2] * min_detected)
+      if (length(useful_metabs) > 0) {
+        data_useful <- data_m[useful_metabs, ]
+        break
       }
     }
+
     median_int <- apply(data_m, 2, function(x) {
       median(x, na.rm = TRUE)
     })
@@ -260,7 +279,8 @@ do_vsn_norm <-
     return(data_m)
   }
 
-# Variance stabilizing transformation for counts (optional package DESeq2)
+# Variance stabilizing transformation for counts (optional package DESeq2). All samples are treated as
+# one group.
 do_vst_norm_count <-
   function(countdata) {
     check_installed("DESeq2")
@@ -272,53 +292,20 @@ do_vst_norm_count <-
     return(SummarizedExperiment::assay(vstdata))
   }
 
-# Surrogate variable analysis (optional package sva)
+# Surrogate variable analysis (optional package sva): removes unknown sources of variation that are not
+# related to the treatment groups. classlabels: see get_treatment_groups()
 do_sva_norm <-
   function(data_m, classlabels, featselmethod = NA, pairedanalysis = FALSE) {
     check_installed("sva")
-    edata <- (data_m)
+    treatment_vec <- get_treatment_groups(classlabels, featselmethod, pairedanalysis)
 
-    pdata <- classlabels
-
-    cnames_1 <- colnames(classlabels)
-
-    if (dim(classlabels)[2] > 2) {
-      if (!is_missing(featselmethod)) {
-        if (featselmethod == "limma2way" | featselmethod == "limma2wayrepeat" | featselmethod == "lm2wayanova" | featselmethod == "lm2wayanovarepeat") {
-          if (pairedanalysis == FALSE) {
-            treatment_vec <- as.factor(paste(classlabels[, 2], ":", classlabels[, 3], sep = ""))
-          } else {
-            treatment_vec <- as.factor(paste(classlabels[, 3], ":", classlabels[, 4], sep = ""))
-          }
-        } else {
-          if (featselmethod == "limma1way" | featselmethod == "limma1wayrepeat" | featselmethod == "lm1wayanova" | featselmethod == "lm1wayanovarepeat") {
-            check_factor2 <- grep(cnames_1, pattern = "Factor1")
-
-            if (pairedanalysis == FALSE) {
-              treatment_vec <- as.factor(classlabels[, 2])
-            } else {
-              treatment_vec <- as.factor(classlabels[, 3])
-            }
-          } else {
-            treatment_vec <- as.factor(classlabels[, 2])
-          }
-        }
-      } else {
-        treatment_vec <- as.factor(classlabels[, 2])
-      }
-    } else {
-      treatment_vec <- as.factor(classlabels[, 2])
-    }
-
-    classlabels <- as.matrix(classlabels)
-
+    # models with and without the treatment groups
     trainMod <- model.matrix(~treatment_vec)
-    trainMod0 <- model.matrix(~1, data = pdata)
+    trainMod0 <- model.matrix(~1, data = classlabels)
 
-    edata <- as.matrix(edata)
-
+    # estimate the surrogate variables and remove them from the same data
+    edata <- as.matrix(data_m)
     trainSv <- sva::sva(edata, trainMod, trainMod0)
-
     fsvaobj <- sva::fsva(dbdat = edata, mod = trainMod, sv = trainSv, newdat = edata)
 
     data_m <- (fsvaobj$db)

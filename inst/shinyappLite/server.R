@@ -1,555 +1,391 @@
+# Server of the lite app of xmspanda2
+# Runs the analyses that are selected in the user interface (ui.R) and shows the results.
+
+# uploads up to 100 MB; show the complete error messages in the app
 options(shiny.maxRequestSize = 100 * 1024^2)
 options(shiny.sanitize.errors = FALSE)
 
 source("R/load_packages.R")
+source("R/server_helpers.R", local = TRUE)
 
 server <- function(input, output, session) {
-  ##################################  Introduction Page #################################################
+  # ==== Statistical analysis page ====
 
-  ##################################  Main Analysis Page #################################################
-  done <- reactiveValues(count = 0)
-  go <- reactiveValues(count = 0)
-  id1 <- NULL
+  # check$count: 1 = the input files are fine and the analysis can start
+  # done$count: 1 = the analysis is finished
+  # id1: ID of the notification that is shown at the moment
   check <- reactiveValues(count = 0)
-  output$checkpvalue <- reactive({
+  done <- reactiveValues(count = 0)
+  id1 <- NULL
+
+  # ---- Selected analysis mode and feature selection methods ----
+
+  # Returns the argument that belongs to the selected analysis mode and design (NULL if there is none).
+  # Only this argument is evaluated. The UI has one list of methods for each of the four cases:
+  # featselmethodi, featselmethodii, featselmethodiii and featselmethodiv (in the order of the arguments)
+  pick_by_mode <- function(classification = NULL, classification_paired = NULL,
+                           regression = NULL, regression_paired = NULL) {
     if (input$analysismode == "classification" && input$pairedanalysis == "FALSE") {
-      sum(input$featselmethodi %in% c("limma", "limma2way", "limmarobust", "limma2wayrobust", "lm1wayanova", "lm2wayanova", "lmreg", "logitreg", "rfesvm", "ttest", "wilcox", "RF", "MARS", "pamr")) > 0
+      classification
+    } else if (input$analysismode == "classification" && input$pairedanalysis == "TRUE") {
+      classification_paired
+    } else if (input$analysismode == "regression" && input$pairedanalysis == "FALSE") {
+      regression
+    } else if (input$analysismode == "regression" && input$pairedanalysis == "TRUE") {
+      regression_paired
     } else {
-      if (input$analysismode == "classification" && input$pairedanalysis == "TRUE") {
-        sum(input$featselmethodii %in% c("limma1wayrepeat", "limma2wayrepeat", "limma1wayrepeatrobust", "limma2wayrepeatrobust", "lm1wayanovarepeat", "lm2wayanovarepeat", "ttestrepeat", "wilcoxrepeat")) > 0
-      } else {
-        if (input$analysismode == "regression" && input$pairedanalysis == "FALSE") {
-          sum(input$featselmethodiii %in% c("lmreg", "RF", "MARS")) > 0
-        } else {
-          if (input$analysismode == "regression" && input$pairedanalysis == "TRUE") {
-            sum(input$featselmethodiv %in% c("lmregrepeat", "plsrepeat", "splsrepeat")) > 0
-          }
-        }
-      }
+      NULL
     }
+  }
+
+  # The next outputs are not shown. The UI uses them to decide which settings are visible,
+  # so they have to be calculated although they are hidden (suspendWhenHidden = FALSE)
+
+  # Is a method selected that uses p-values?
+  output$checkpvalue <- reactive({
+    pick_by_mode(
+      classification = any(input$featselmethodi %in% c(
+        "limma", "limma2way", "limmarobust", "limma2wayrobust", "lm1wayanova", "lm2wayanova",
+        "lmreg", "logitreg", "rfesvm", "ttest", "wilcox", "RF", "MARS", "pamr"
+      )),
+      classification_paired = any(input$featselmethodii %in% c(
+        "limma1wayrepeat", "limma2wayrepeat", "limma1wayrepeatrobust", "limma2wayrepeatrobust",
+        "lm1wayanovarepeat", "lm2wayanovarepeat", "ttestrepeat", "wilcoxrepeat"
+      )),
+      regression = any(input$featselmethodiii %in% c("lmreg", "RF", "MARS")),
+      regression_paired = any(input$featselmethodiv %in% c("lmregrepeat", "plsrepeat", "splsrepeat"))
+    )
   })
   outputOptions(output, "checkpvalue", suspendWhenHidden = FALSE)
+
+  # Is a method selected that uses the VIP (variable importance) of PLS?
   output$checkvip <- reactive({
-    if (input$analysismode == "classification" && input$pairedanalysis == "FALSE") {
-      sum(input$featselmethodi %in% c("pls", "o1pls", "spls")) > 0
-    } else {
-      if (input$analysismode == "classification" && input$pairedanalysis == "TRUE") {
-        sum(input$featselmethodi %in% c("spls1wayrepeat", "spls2wayrepeat")) > 0
-      } else {
-        if (input$analysismode == "regression" && input$pairedanalysis == "FALSE") {
-          sum(input$featselmethodiii %in% c("pls", "o1pls", "spls")) > 0
-        } else {
-          if (input$analysismode == "regression" && input$pairedanalysis == "TRUE") {
-            sum(input$featselmethodiv %in% c("lmregrepeat", "plsrepeat", "splsrepeat")) > 0
-          }
-        }
-      }
-    }
+    pick_by_mode(
+      classification = any(input$featselmethodi %in% c("pls", "o1pls", "spls")),
+      classification_paired = any(input$featselmethodi %in% c("spls1wayrepeat", "spls2wayrepeat")),
+      regression = any(input$featselmethodiii %in% c("pls", "o1pls", "spls")),
+      regression_paired = any(input$featselmethodiv %in% c("lmregrepeat", "plsrepeat", "splsrepeat"))
+    )
   })
   outputOptions(output, "checkvip", suspendWhenHidden = FALSE)
+
+  # Is a method selected that needs the maximum number of variables?
   output$checkmax_varsel <- reactive({
-    if (input$analysismode == "classification" && input$pairedanalysis == "FALSE") {
-      sum(input$featselmethodi %in% c("rfesvm", "RF", "spls")) > 0
-    } else {
-      if (input$analysismode == "classification" && input$pairedanalysis == "TRUE") {
-        sum(input$featselmethodi %in% c("spls1wayrepeat", "spls2wayrepeat")) > 0
-      } else {
-        if (input$analysismode == "regression" && input$pairedanalysis == "FALSE") {
-          sum(input$featselmethodiii %in% c("RF", "spls")) > 0
-        }
-      }
-    }
-  })
-
-  session_outloc <- eventReactive(input$go, {
-    cur_date <- Sys.time()
-    cur_date <- gsub(x = cur_date, pattern = "-", replacement = "")
-    cur_date <- gsub(x = cur_date, pattern = ":", replacement = "")
-    cur_date <- gsub(x = cur_date, pattern = " ", replacement = "")
-    if (input$outloc == "") {
-      outloc <- paste("~/xmsPANDAout", cur_date, sep = "")
-    } else {
-      outloc <- paste("~/", input$outloc, cur_date, sep = "")
-    }
-    outloc
-  })
-
-  all_alert <- reactive({
-    checknumreplicateAlert <- TRUE
-
-    checksummarization_ratioAlert <- TRUE
-
-    if (is.na(input$all_missing_thresh)) {
-      closeAlert(session, "all_missing_threshAlert")
-      createAlert(session, "alert", "all_missing_threshAlert", title = "Argument Input Error", content = "'Minimum non-missing sample ratio' argument can't be empty.", append = TRUE)
-      checkall_missing_threshAlert <- FALSE
-    } else if (input$all_missing_thresh < 0 | input$all_missing_thresh > 1) {
-      closeAlert(session, "all_missing_threshAlert")
-      createAlert(session, "alert", "all_missing_threshAlert", title = "Argument Input Error", content = "'Minimum non-missing sample ratio' argument should be not smaller than 0 or larger than 1.", append = TRUE)
-      checkall_missing_threshAlert <- FALSE
-    } else {
-      closeAlert(session, "all_missing_threshAlert")
-      checkall_missing_threshAlert <- TRUE
-    }
-
-    if (is.na(input$rsd_filt_list)) {
-      closeAlert(session, "rsd_filt_listAlert")
-      createAlert(session, "alert", "rsd_filt_listAlert", title = "Argument Input Error", content = "'Minimum overall variance' argument can't be empty.", append = TRUE)
-      checkrsd_filt_listAlert <- FALSE
-    } else {
-      closeAlert(session, "rsd_filt_listAlert")
-      checkrsd_filt_listAlert <- TRUE
-    }
-
-    if (is.na(input$group_missing_thresh)) {
-      closeAlert(session, "group_missing_threshAlert")
-      createAlert(session, "alert", "group_missing_threshAlert", title = "Argument Input Error", content = "'Minimum non-missing sample ratio for group' argument can't be empty.", append = TRUE)
-      checkgroup_missing_threshAlert <- FALSE
-    } else if (input$group_missing_thresh < 0 | input$group_missing_thresh > 1) {
-      closeAlert(session, "group_missing_threshAlert")
-      createAlert(session, "alert", "group_missing_threshAlert", title = "Argument Input Error", content = "'Minimum non-missing sample ratio for group' argument should be not smaller than 0 or larger than 1.", append = TRUE)
-      checkgroup_missing_threshAlert <- FALSE
-    } else {
-      closeAlert(session, "group_missing_threshAlert")
-      checkgroup_missing_threshAlert <- TRUE
-    }
-
-    if (is.na(input$pvalue_thresh)) {
-      closeAlert(session, "pvalue_threshAlert")
-      createAlert(session, "alert", "pvalue_threshAlert", title = "Argument Input Error", content = "'P-value threshold' argument can't be empty.", append = TRUE)
-      checkpvalue_threshAlert <- FALSE
-    } else if (input$pvalue_thresh < 0 | input$pvalue_thresh > 1) {
-      closeAlert(session, "pvalue_threshAlert")
-      createAlert(session, "alert", "pvalue_threshAlert", title = "Argument Input Error", content = "'P-value threshold' argument should be not smaller than 0 or larger than 1.", append = TRUE)
-      checkpvalue_threshAlert <- FALSE
-    } else {
-      closeAlert(session, "pvalue_threshAlert")
-      checkpvalue_threshAlert <- TRUE
-    }
-
-    if (is.na(input$fdrthresh)) {
-      closeAlert(session, "fdrthreshAlert")
-      createAlert(session, "alert", "fdrthreshAlert", title = "Argument Input Error", content = "'False discovery threshold' argument can't be empty.", append = TRUE)
-      checkfdrthreshAlert <- FALSE
-    } else if (input$fdrthresh < 0 | input$fdrthresh > 1) {
-      closeAlert(session, "fdrthreshAlert")
-      createAlert(session, "alert", "fdrthreshAlert", title = "Argument Input Error", content = "'False discovery threshold' argument should be not smaller than 0 or larger than 1.", append = TRUE)
-      checkfdrthreshAlert <- FALSE
-    } else {
-      closeAlert(session, "fdrthreshAlert")
-      checkfdrthreshAlert <- TRUE
-    }
-
-    if (is.na(input$foldchangethresh)) {
-      closeAlert(session, "foldchangethreshAlert")
-      createAlert(session, "alert", "foldchangethreshAlert", title = "Argument Input Error", content = "'Fold change threshold' argument can't be empty.", append = TRUE)
-      checkfoldchangethreshAlert <- FALSE
-    } else if (input$foldchangethresh < 0 | input$foldchangethresh > 100) {
-      closeAlert(session, "foldchangethreshAlert")
-      createAlert(session, "alert", "foldchangethreshAlert", title = "Argument Input Error", content = "'Fold change threshold' argument should be not smaller than 0 or larger than 100.", append = TRUE)
-      checkfoldchangethreshAlert <- FALSE
-    } else {
-      closeAlert(session, "foldchangethreshAlert")
-      checkfoldchangethreshAlert <- TRUE
-    }
-
-    if (is.na(input$pls_vip_thresh)) {
-      closeAlert(session, "pls_vip_threshAlert")
-      createAlert(session, "alert", "pls_vip_threshAlert", title = "Argument Input Error", content = "'VIP threshold' argument can't be empty.", append = TRUE)
-      checkpls_vip_threshAlert <- FALSE
-    } else if (input$pls_vip_thresh < 1 | input$pls_vip_thresh > 100) {
-      closeAlert(session, "pls_vip_threshAlert")
-      createAlert(session, "alert", "pls_vip_threshAlert", title = "Argument Input Error", content = "'VIP threshold' argument should be not smaller than 1 or larger than 100.", append = TRUE)
-      checkpls_vip_threshAlert <- FALSE
-    } else {
-      closeAlert(session, "pls_vip_threshAlert")
-      checkpls_vip_threshAlert <- TRUE
-    }
-
-    checkpls_ncompAlert <- TRUE
-
-    if (input$globalcor == TRUE) {
-      if (is.na(input$abs_cor_thresh)) {
-        closeAlert(session, "abs_cor_threshAlert")
-        createAlert(session, "alert", "abs_cor_threshAlert", title = "Argument Input Error", content = "'Absolute correlation threshold' argument can't be empty.", append = TRUE)
-        checkabs_cor_threshAlert <- FALSE
-      } else if (input$abs_cor_thresh < 0 | input$abs_cor_thresh > 1) {
-        closeAlert(session, "abs_cor_threshAlert")
-        createAlert(session, "alert", "abs_cor_threshAlert", title = "Argument Input Error", content = "'Absolute correlation threshold' argument should be not smaller than 0 or larger than 1.", append = TRUE)
-        checkabs_cor_threshAlert <- FALSE
-      } else {
-        closeAlert(session, "abs_cor_threshAlert")
-        checkabs_cor_threshAlert <- TRUE
-      }
-
-      if (is.na(input$cor_fdrthresh)) {
-        closeAlert(session, "abs_cor_threshAlert")
-        createAlert(session, "alert", "cor_fdrthreshAlert", title = "Argument Input Error", content = "'FDR threshold for correlation analysis' argument can't be empty.", append = TRUE)
-        checkcor_fdrthreshAlert <- FALSE
-      } else if (input$cor_fdrthresh < 0 | input$cor_fdrthresh > 1) {
-        closeAlert(session, "abs_cor_threshAlert")
-        createAlert(session, "alert", "cor_fdrthreshAlert", title = "Argument Input Error", content = "'FDR threshold for correlation analysis' argument should be not smaller than 0 or larger than 1.", append = TRUE)
-        checkcor_fdrthreshAlert <- FALSE
-      } else {
-        closeAlert(session, "abs_cor_threshAlert")
-        checkcor_fdrthreshAlert <- TRUE
-      }
-    } else {
-      checkabs_cor_threshAlert <- TRUE
-      checkcor_fdrthreshAlert <- TRUE
-    }
-
-    checkellipse_conf_levelAlert <- TRUE
-
-    all(
-      checkall_missing_threshAlert, checkrsd_filt_listAlert, checkgroup_missing_threshAlert,
-      checkpvalue_threshAlert, checkfdrthreshAlert, checkfoldchangethreshAlert, checkpls_vip_threshAlert,
-      checkabs_cor_threshAlert, checkcor_fdrthreshAlert
+    pick_by_mode(
+      classification = any(input$featselmethodi %in% c("rfesvm", "RF", "spls")),
+      classification_paired = any(input$featselmethodi %in% c("spls1wayrepeat", "spls2wayrepeat")),
+      regression = any(input$featselmethodiii %in% c("RF", "spls"))
     )
   })
 
-  # reactive variables
-  rVal <- reactiveValues()
-  rVal$process <- NULL
-  rVal$msg <- NULL
-  rVal$obs <- NULL
-  counter <- 0
-  results <- list()
-  dfEmpty <- data.frame(results = numeric(0))
-
-  observe({
-    req(check$count == 0)
-    isolate({
-      # Your logic here
-    })
+  # Selected feature selection methods at the time of the click on the start button
+  featselmethod_check <- eventReactive(input$go, {
+    pick_by_mode(
+      classification = input$featselmethodi,
+      classification_paired = input$featselmethodii,
+      regression = input$featselmethodiii,
+      regression_paired = input$featselmethodiv
+    )
   })
 
+  # Output folder in the home directory. The name has the date and time of the start
+  session_outloc <- eventReactive(input$go, {
+    if (input$outloc == "") {
+      dated_folder("~/xmsPANDAout")
+    } else {
+      dated_folder(paste0("~/", input$outloc))
+    }
+  })
+
+  # ---- Check of the numeric settings ----
+
+  # TRUE if all numeric settings are fine. Shows an alert for each wrong setting
+  all_alert <- reactive({
+    checks <- c(
+      check_number(session, input, "all_missing_thresh", "Minimum non-missing sample ratio", 0, 1),
+      check_number(session, input, "rsd_filt_list", "Minimum overall variance"),
+      check_number(session, input, "group_missing_thresh", "Minimum non-missing sample ratio for group", 0, 1),
+      check_number(session, input, "pvalue_thresh", "P-value threshold", 0, 1),
+      check_number(session, input, "fdrthresh", "False discovery threshold", 0, 1),
+      check_number(session, input, "foldchangethresh", "Fold change threshold", 0, 100),
+      check_number(session, input, "pls_vip_thresh", "VIP threshold", 1, 100)
+    )
+
+    # the settings of the correlation analysis matter only if this analysis is switched on
+    if (input$globalcor == TRUE) {
+      checks <- c(
+        checks,
+        check_number(session, input, "abs_cor_thresh", "Absolute correlation threshold", 0, 1),
+        # this check closes the alert of abs_cor_thresh, not its own alert
+        check_number(session, input, "cor_fdrthresh", "FDR threshold for correlation analysis", 0, 1,
+          close_id = "abs_cor_threshAlert"
+        )
+      )
+    }
+    all(checks)
+  })
+
+  # Reload the page in the browser
   observeEvent(input$resetAll, {
     runjs("history.go(0);")
   })
 
-  # Handle process event
-  observeEvent(rVal$process, {
-    rVal$obs <- observe({
-      invalidateLater(500, session)
-      isolate({
-        result <- mccollect(rVal$process, wait = FALSE)
-        if (!is.null(result)) {
-          rVal$result <- result
-          rVal$obs$destroy()
-          rVal$process <- NULL
-        }
-      })
-    })
-  })
+  # ---- Input files ----
 
+  # Stop with a message in the app if a file is missing or has the wrong format,
+  # or if no feature selection method is selected
+  validate_main_inputs <- function() {
+    shiny::validate(
+      need(input$featuretable, "No datasetA provided. Please upload dataset A in 'Choose Files'."),
+      need(
+        is_text_file(input$featuretable),
+        "The format of datasetA is not correct. Please upload the file with correct format."
+      ),
+      need(input$classlabel, "No class label file provided. Please upload class label file in 'Choose Files'."),
+      need(
+        is_text_file(input$classlabel),
+        "The format of class label file is not correct. Please upload the file with correct format."
+      ),
+      need(featselmethod_check(), "No feature selection method was selected. Please select at least one method.")
+    )
+  }
+
+  # Click on the start button: check the input files, then allow the analysis to start.
+  # The check runs twice: in renderText() to show the message, and directly to stop here
   observeEvent(input$go, {
     check$count <- 0
 
+    # no files are needed if the example data are used
     if (input$example_data == "FALSE") {
       output$nText2 <- renderText({
-        shiny::validate(
-          need(input$featuretable, "No datasetA provided. Please upload dataset A in 'Choose Files'."),
-          need(input$featuretable$type == "text/csv" || input$featuretable$type == "text/plain", "The format of datasetA is not correct. Please upload the file with correct format."),
-          need(input$classlabel, "No class label file provided. Please upload class label file in 'Choose Files'."),
-          need(input$classlabel$type == "text/csv" || input$classlabel$type == "text/plain", "The format of class label file is not correct. Please upload the file with correct format."),
-          need(featselmethod_check(), "No feature selection method was selected. Please select at least one method.")
-        )
+        validate_main_inputs()
       })
-      shiny::validate(
-        need(input$featuretable, "No datasetA provided. Please upload dataset A in 'Choose Files'."),
-        need(input$featuretable$type == "text/csv" || input$featuretable$type == "text/plain", "The format of datasetA is not correct. Please upload the file with correct format."),
-        need(input$classlabel, "No class label file provided. Please upload class label file in 'Choose Files'."),
-        need(input$classlabel$type == "text/csv" || input$classlabel$type == "text/plain", "The format of class label file is not correct. Please upload the file with correct format."),
-        need(featselmethod_check(), "No feature selection method was selected. Please select at least one method.")
-      )
-      check$count <- 1
-    } else {
-      check$count <- 1
+      validate_main_inputs()
     }
-    id1 <<- showNotification("Starting processing now. Your results will be available for download shortly. The processing time depends on the number of methods used.", duration = NULL)
+    check$count <- 1
 
+    id1 <<- showNotification(
+      paste(
+        "Starting processing now. Your results will be available for download shortly.",
+        "The processing time depends on the number of methods used."
+      ),
+      duration = NULL
+    )
+
+    # remove the figures of the previous analysis
     output$output_results <- renderUI({})
   })
 
-  featselmethod_check <- eventReactive(
-    {
-      input$go
-    },
-    {
-      if (input$analysismode == "classification" && input$pairedanalysis == "FALSE") {
-        featselmethod <- input$featselmethodi
-      } else {
-        if (input$analysismode == "classification" && input$pairedanalysis == "TRUE") {
-          featselmethod <- input$featselmethodii
-        } else {
-          if (input$analysismode == "regression" && input$pairedanalysis == "FALSE") {
-            featselmethod <- input$featselmethodiii
-          } else {
-            if (input$analysismode == "regression" && input$pairedanalysis == "TRUE") {
-              featselmethod <- input$featselmethodiv
-            } else {
-              featselmethod <- NULL
-            }
-          }
-        }
-      }
-      featselmethod
-    }
-  )
-
+  # Feature table. Without a file: example data if selected, otherwise NA
   featuretable <- eventReactive(input$go, {
     if (input$go != 0 & check$count == 1 & !is.null(input$featuretable$name)) {
-      if ((input$featuretable$type == "text/csv" || input$featuretable$type == "text/plain")) {
-        req(input$featuretable)
-        if (input$featuretable$type == "text/plain") {
-          featuretable <- read.delim(input$featuretable$datapath, header = TRUE, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
-        } else {
-          if (input$featuretable$type == "text/csv") {
-            featuretable <- read.csv(input$featuretable$datapath, header = TRUE, sep = ",", stringsAsFactors = FALSE, check.names = FALSE)
-          }
-        }
-        featuretable
-      }
+      read_uploaded_file(input$featuretable)
+    } else if (input$example_data == "TRUE") {
+      data(exh1n1)
+      exh1n1$Xmat
     } else {
-      if (input$example_data == "TRUE") {
-        data(exh1n1)
-        featuretable <- exh1n1$Xmat
-        exh1n1$Xmat <- {}
-        featuretable
-      } else {
-        NA
-      }
+      NA
     }
   })
 
+  # Class labels. Without a file: example data if selected, otherwise NA
   classlabel <- eventReactive(input$go, {
     if (input$go != 0 & check$count == 1 & !is.null(input$classlabel$name)) {
-      if ((input$classlabel$type == "text/csv" || input$classlabel$type == "text/plain")) {
-        req(input$classlabel)
-        if (input$classlabel$type == "text/plain") {
-          classlabel <- read.delim(input$classlabel$datapath, header = TRUE, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
-        } else {
-          if (input$classlabel$type == "text/csv") {
-            classlabel <- read.csv(input$classlabel$datapath, header = TRUE, sep = ",", stringsAsFactors = FALSE, check.names = FALSE)
-          }
-        }
-        classlabel
-      }
+      read_uploaded_file(input$classlabel)
+    } else if (input$example_data == "TRUE") {
+      data(exh1n1)
+      exh1n1$Ymat
     } else {
-      if (input$example_data == "TRUE") {
-        data(exh1n1)
-        classlabel <- exh1n1$Ymat
-        exh1n1$Ymat <- {}
-        classlabel
-      } else {
-        NA
-      }
+      NA
     }
   })
 
+  # ---- Run the analysis ----
+
+  # Convert the settings, run diffexp.lite() and prepare the download and the figures
   observeEvent(input$go, {
-    output$nText <-
-      renderPrint({
-        if (input$go != 0 & check$count == 1 & !is.null(featselmethod_check()) & is.data.frame(featuretable()) & is.data.frame(classlabel()) & all_alert() == TRUE) {
-          if (input$globalcor == "TRUE") {
-            globalcor <- TRUE
-          } else {
-            globalcor <- FALSE
-          }
-
-          if (globalcor == TRUE) {
-            abs_cor_thresh <- input$abs_cor_thresh
-            cor_fdrthresh <- input$cor_fdrthresh
-            cor_method <- input$cor_method
-            networktype <- input$networktype
-          } else {
-            abs_cor_thresh <- 0.4
-            cor_fdrthresh <- NA
-            cor_method <- "spearman"
-            networktype <- "complete"
-          }
-
-          if (input$pairedanalysis == "TRUE") {
-            pairedanalysis <- TRUE
-          } else {
-            pairedanalysis <- FALSE
-          }
-
-          if (input$missing_val == "0") {
-            missing_val <- 0
-          } else {
-            missing_val <- NA
-          }
-
-          check_pvalue_thresh <- reactive({
-            need(input$pvalue_thresh, "error")
-          })
-          if (is.null(check_pvalue_thresh())) {
-            pvalue_thresh <- input$pvalue_thresh
-          } else {
-            pvalue_thresh <- 0.05
-          }
-
-          check_foldchangethresh <- reactive({
-            need(input$foldchangethresh, "error")
-          })
-          if (is.null(check_foldchangethresh())) {
-            foldchangethresh <- input$foldchangethresh
-          } else {
-            foldchangethresh <- 0
-          }
-
-          check_fdr_method <- reactive({
-            need(input$fdr_method, "error")
-          })
-          if (is.null(check_fdr_method())) {
-            fdr_method <- gsub(" \\(.*\\)", "", input$fdr_method)
-          } else {
-            fdr_method <- "BH"
-          }
-
-          check_fdrthresh <- reactive({
-            need(input$fdrthresh, "error")
-          })
-          if (is.null(check_fdrthresh())) {
-            fdrthresh <- input$fdrthresh
-          } else {
-            fdrthresh <- 0.2
-          }
-
-          check_pls_vip_thresh <- reactive({
-            need(input$pls_vip_thresh, "error")
-          })
-          if (is.null(check_pls_vip_thresh())) {
-            pls_vip_thresh <- input$pls_vip_thresh
-          } else {
-            pls_vip_thresh <- 2
-          }
-
-          featselmethod <- featselmethod_check()
-
-          if (input$hca.cex.legend == (-1)) {
-            input$hca.cex.legend <- NA
-          }
-
-          msg <- ""
-          if (input$go != 0) {
-            demetabs_res <- diffexp.lite(
-              # 1) arguments for input files
-              Xmat = featuretable(),
-              outloc = session_outloc(),
-              Ymat = classlabel(),
-              input.intensity.scale = input$input_intensity_scale,
-              ## 2) data preprocessing order: 1) summarization, 2) filtering by missing values, 3) imputation; 4) transformation and normalization: halffeaturemin
-              summary.na.replacement = input$summary_na_replacement,
-              all.missing.thresh = input$all_missing_thresh, group.missing.thresh = input$group_missing_thresh, missing.val = missing_val,
-              normalization.method = input$normmethod,
-              rsd.filt.list = input$rsd_filt_list,
-              ## 3) arguments for feature seletion: c("limma","pls","pamr","spls","pls","MARS","RF","rfesvm","logitreg","ttest","wilcox","o1pls","lmreg")
-              pairedanalysis = pairedanalysis, featselmethod = featselmethod,
-              pvalue.thresh = pvalue_thresh,
-              fdrthresh = fdrthresh, fdrmethod = fdr_method,
-              analysismode = input$analysismode,
-              pls_vip_thresh = pls_vip_thresh, pls_ncomp = input$pls_ncomp, foldchangethresh = foldchangethresh,
-              optselect = TRUE, max_comp_sel = input$max_comp_sel,
-              limmadecideTests = input$limmadecideTests, lme.modeltype = input$lme.modeltype,
-              # 5) arguments for correlation and network analysis using the selected features
-              cor.method = cor_method, abs.cor.thresh = abs_cor_thresh, cor.fdrthresh = cor_fdrthresh,
-              globalcor = globalcor,
-              # 6) arguments for graphical options: see manual for additional arguments
-              output.device.type = "png", pca.cex.val = 6, legendlocation = "bottomleft",
-              net_legend = input$net_legend,
-              cex.plots = input$cex.plots,
-              pca.global.eval = input$pca.global.eval,
-              hca_type = input$hca_type,
-              evaluate.classification.accuracy = input$evaluate.classification.accuracy,
-              timeseries.lineplots = input$timeseries.lineplots,
-              alphabetical.order = input$alphabetical.order,
-              ylab_text = input$ylabel.text,
-              boxplot.type = input$boxplot.type,
-              generate.boxplots = input$boxplot.bool,
-              color.palette = input$color.palette,
-              limma.contrasts.type = input$limma.contrasts.type,
-              hca.cex.legend = input$hca.cex.legend,
-              hca.labRow.value = input$hca.labRow.value,
-              hca.labCol.value = input$hca.labRow.value
-            )
-
-            check$count <- 0
-            go <- reactiveValues(count = 0)
-            if (is(demetabs_res, "try-error")) {
-              done$count <- 1
-              go <- reactiveValues(count = 0)
-              msg <- paste("Error processing the data. Click on download button to save the partial results and review the Log.txt file. Error message:", demetabs_res)
-
-              observeEvent(req(done$count == 1), {
-                if (!is.null(id1)) {
-                  removeNotification(id1)
-                  id1 <<- showNotification(msg, duration = 60)
-                }
-              })
-            } else {
-              done$count <- 1
-              go <- reactiveValues(count = 0)
-              setwd(session_outloc())
-              zip(zipfile = paste(basename(session_outloc()), "zip", sep = "."), files = ".")
-              print("Processing complete. Please click on download button to save the results.")
-
-              observeEvent(req(done$count == 1), {
-                if (!is.null(id1)) {
-                  removeNotification(id1)
-                  id1 <<- showNotification("Processing complete. Please click on download button to save the results.", duration = 60)
-                }
-
-                featselmethodout <- featselmethod_check()
-
-                output$output_results <- renderUI({
-                  column(
-                    12,
-                    column(12, style = "padding-top:10px;padding-left:0;", tags$div(h4("Output"))),
-                    column(8,
-                      align = "center", style = "display:block; margin-left: auto;margin-right:auto;",
-                      imageOutput("myImage", width = "400px", height = "400px", inline = TRUE)
-                    ),
-                    column(
-                      4,
-                      div(style = "margin-bottom:40px;", selectInput(width = "250px", "methodout", "Choose method to display figures:", featselmethodout)),
-                      uiOutput("figureradio")
-                    )
-                  )
-                })
-              })
-            }
-          }
-
-          go <- reactiveValues(count = 0)
+    output$nText <- renderPrint({
+      ready <- input$go != 0 & check$count == 1 & !is.null(featselmethod_check()) &
+        is.data.frame(featuretable()) & is.data.frame(classlabel()) & all_alert() == TRUE
+      if (ready) {
+        # settings of the correlation analysis; fixed values if it is switched off
+        globalcor <- as_flag(input$globalcor)
+        if (globalcor) {
+          abs_cor_thresh <- input$abs_cor_thresh
+          cor_fdrthresh <- input$cor_fdrthresh
+          cor_method <- input$cor_method
+        } else {
+          abs_cor_thresh <- 0.4
+          cor_fdrthresh <- NA
+          cor_method <- "spearman"
         }
-      })
+
+        # convert the text of the select boxes
+        pairedanalysis <- as_flag(input$pairedanalysis)
+        missing_val <- if (input$missing_val == "0") 0 else NA
+
+        # thresholds; the default is used if an input is empty
+        pvalue_thresh <- value_or_default(input$pvalue_thresh, 0.05)
+        foldchangethresh <- value_or_default(input$foldchangethresh, 0)
+        fdrthresh <- value_or_default(input$fdrthresh, 0.2)
+        pls_vip_thresh <- value_or_default(input$pls_vip_thresh, 2)
+
+        # FDR method without the explanation in parentheses, e.g. "BH (...)" becomes "BH"
+        fdr_method <- gsub(" \\(.*\\)", "", value_or_default(input$fdr_method, "BH"))
+
+        # -1 = no legend
+        if (input$hca.cex.legend == (-1)) {
+          input$hca.cex.legend <- NA
+        }
+
+        # see the manual of diffexp.lite() for more arguments and their description
+        demetabs_res <- diffexp.lite(
+          # 1) input files and output folder
+          Xmat = featuretable(),
+          outloc = session_outloc(),
+          Ymat = classlabel(),
+          input.intensity.scale = input$input_intensity_scale,
+
+          # 2) preprocessing: filters for missing values, imputation, transformation and normalization
+          summary.na.replacement = input$summary_na_replacement,
+          all.missing.thresh = input$all_missing_thresh,
+          group.missing.thresh = input$group_missing_thresh,
+          missing.val = missing_val,
+          normalization.method = input$normmethod,
+          rsd.filt.list = input$rsd_filt_list,
+
+          # 3) feature selection
+          pairedanalysis = pairedanalysis,
+          featselmethod = featselmethod_check(),
+          pvalue.thresh = pvalue_thresh,
+          fdrthresh = fdrthresh,
+          fdrmethod = fdr_method,
+          analysismode = input$analysismode,
+          pls_vip_thresh = pls_vip_thresh,
+          pls_ncomp = input$pls_ncomp,
+          foldchangethresh = foldchangethresh,
+          optselect = TRUE,
+          max_comp_sel = input$max_comp_sel,
+          limmadecideTests = input$limmadecideTests,
+          lme.modeltype = input$lme.modeltype,
+
+          # 4) correlation analysis with the selected features
+          cor.method = cor_method,
+          abs.cor.thresh = abs_cor_thresh,
+          cor.fdrthresh = cor_fdrthresh,
+          globalcor = globalcor,
+
+          # 5) plots and other options
+          output.device.type = "png",
+          pca.cex.val = 6,
+          legendlocation = "bottomleft",
+          net_legend = input$net_legend,
+          cex.plots = input$cex.plots,
+          pca.global.eval = input$pca.global.eval,
+          hca_type = input$hca_type,
+          evaluate.classification.accuracy = input$evaluate.classification.accuracy,
+          timeseries.lineplots = input$timeseries.lineplots,
+          alphabetical.order = input$alphabetical.order,
+          ylab_text = input$ylabel.text,
+          boxplot.type = input$boxplot.type,
+          generate.boxplots = input$boxplot.bool,
+          color.palette = input$color.palette,
+          limma.contrasts.type = input$limma.contrasts.type,
+          hca.cex.legend = input$hca.cex.legend,
+          hca.labRow.value = input$hca.labRow.value,
+          hca.labCol.value = input$hca.labRow.value
+        )
+
+        check$count <- 0
+        done$count <- 1
+        if (is(demetabs_res, "try-error")) {
+          # the analysis failed: show the error message
+          msg <- paste(
+            "Error processing the data. Click on download button to save the partial results",
+            "and review the Log.txt file. Error message:", demetabs_res
+          )
+          observeEvent(req(done$count == 1), {
+            if (!is.null(id1)) {
+              removeNotification(id1)
+              id1 <<- showNotification(msg, duration = 60)
+            }
+          })
+        } else {
+          zip_results(session_outloc())
+          print("Processing complete. Please click on download button to save the results.")
+
+          observeEvent(req(done$count == 1), {
+            if (!is.null(id1)) {
+              removeNotification(id1)
+              id1 <<- showNotification(
+                "Processing complete. Please click on download button to save the results.",
+                duration = 60
+              )
+            }
+
+            # choices for the figures: the selected methods
+            featselmethodout <- featselmethod_check()
+
+            # area with the figure (left) and the choice of the method and the figure (right)
+            output$output_results <- renderUI({
+              column(
+                12,
+                column(12, style = "padding-top:10px;padding-left:0;", tags$div(h4("Output"))),
+                column(8,
+                  align = "center", style = "display:block; margin-left: auto;margin-right:auto;",
+                  imageOutput("myImage", width = "400px", height = "400px", inline = TRUE)
+                ),
+                column(
+                  4,
+                  div(
+                    style = "margin-bottom:40px;",
+                    selectInput(width = "250px", "methodout", "Choose method to display figures:", featselmethodout)
+                  ),
+                  uiOutput("figureradio")
+                )
+              )
+            })
+          })
+        }
+
+        # renderPrint() would also show the value of the last line
+        invisible(NULL)
+      }
+    })
   })
 
-  observeEvent(input$methodout, {
-    folder <- grep(paste(input$methodout, "signalthresh", sep = ""), list.dirs(paste(session_outloc(), "Stage2", sep = "/"), recursive = FALSE, full.names = FALSE), value = TRUE)
-    l1 <- list.files(paste(session_outloc(), "Stage2", folder, sep = "/"), ".png", recursive = TRUE, full.names = FALSE)
-    figurenum <- paste("Figure", seq(1:length(l1)))
+  # ---- Figures and download ----
 
-    if (length(l1) >= 1) {
+  # Show the figures of the selected method
+  observeEvent(input$methodout, {
+    # folder of the method: "<method>signalthresh..." in Stage2
+    stage2_dirs <- list.dirs(paste0(session_outloc(), "/Stage2"), recursive = FALSE, full.names = FALSE)
+    folder <- grep(paste0(input$methodout, "signalthresh"), stage2_dirs, value = TRUE)
+    figure_dir <- paste(session_outloc(), "Stage2", folder, sep = "/")
+    figure_files <- list.files(figure_dir, ".png", recursive = TRUE, full.names = FALSE)
+
+    if (length(figure_files) >= 1) {
+      # one radio button for each figure
       output$figureradio <- renderUI({
         div(
           div(style = "margin-bottom:10px;", tags$label("Figure Choices", `for` = "figure_choices")),
-          awesomeRadio(inputId = "figure_choices", label = NULL, choices = figurenum, selected = "Figure 1", status = "primary")
+          awesomeRadio(
+            inputId = "figure_choices", label = NULL, choices = paste("Figure", seq_along(figure_files)),
+            selected = "Figure 1", status = "primary"
+          )
         )
       })
-    }
 
-    if (!is.null(input$methodout) & length(l1) >= 1) {
+      # The selected figure. The folder is built here again, so that the image is updated
+      # if the output folder changes
       output$myImage <- renderImage(
         {
           req(input$figure_choices)
-          filename <- normalizePath(file.path(paste(paste(session_outloc(), "Stage2", sep = "/"), folder, sep = "/"), l1[as.numeric(gsub("Figure ", "", input$figure_choices))]))
-
+          figure_dir <- paste(session_outloc(), "Stage2", folder, sep = "/")
+          figure_number <- as.numeric(gsub("Figure ", "", input$figure_choices))
           list(
-            src = filename, width = 600, height = 600,
+            src = normalizePath(file.path(figure_dir, figure_files[figure_number])),
+            width = 600, height = 600,
             alt = "This is an image"
           )
         },
@@ -558,126 +394,83 @@ server <- function(input, output, session) {
     }
   })
 
-  output$downloadData <- downloadHandler(
-    filename <- function() {
-      paste(basename(session_outloc()), "zip", sep = ".")
-    },
-    content <- function(file) {
-      fname1 <- paste(session_outloc(), "/", basename(session_outloc()), ".zip", sep = "")
-      file.copy(fname1, file)
-    },
-    contentType = "application/zip"
-  )
+  # Zip file with all results
+  output$downloadData <- download_zip(session_outloc)
 
+  # Small csv file to test the download
   output$downloadDatatest <- downloadHandler(
-    filename <- function() {
-      paste("dataset-", Sys.Date(), ".csv", sep = "")
+    filename = function() {
+      paste0("dataset-", Sys.Date(), ".csv")
     },
-    content <- function(file) {
+    content = function(file) {
       write.csv(mtcars, file)
     }
   )
 
-  ##################################  Additional Analysis Page ##########################
-  ####### start interactive analysis
+  # ==== Additional analysis page ====
 
-  ##################################  Additional Analysis Page ##########################
-  ####### start interactive analysis
+  # ---- Comparison of normalization methods ----
 
-  ##### end interactive analysis
-
-  ####### compare normalization methods
-
+  # normcheck2$count: 1 = the input is fine and the analysis can start
+  # normdone2$count: 1 = the analysis is finished
+  # normid3: ID of the notification that is shown at the moment
   normcheck2 <- reactiveValues(count = 0)
   normdone2 <- reactiveValues(count = 0)
   normid3 <- NULL
 
+  # Click on the start button: reset the status
   observeEvent(input$normstart, {
     normcheck2$count <- 0
   })
 
+  # Check the data file (in renderText() to show the message, and directly to stop here), then start
   observeEvent(input$normstart, {
     output$normText4 <- renderText({
-      shiny::validate(
-        need(input$norminput1, "No data file was provided. Please upload your data file."),
-        need(input$norminput1$type == "text/csv" || input$norminput1$type == "text/plain", "The format of data file is not correct. Please upload the file with correct format.")
-      )
+      validate_data_file(input$norminput1)
     })
-    shiny::validate(
-      need(input$norminput1, "No data file was provided. Please upload your data file."),
-      need(input$norminput1$type == "text/csv" || input$norminput1$type == "text/plain", "The format of data file is not correct. Please upload the file with correct format.")
-    )
+    validate_data_file(input$norminput1)
     normcheck2$count <- 1
     normid3 <<- showNotification("Data is processing now.", duration = NULL)
   })
 
+  # Feature table
   norm_metab_data <- reactive({
     if (input$normstart != 0 & normcheck2$count == 1) {
-      if (input$norminput1$type == "text/plain") {
-        metab_data <- read.delim(input$norminput1$datapath, header = TRUE, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
-      } else {
-        if (input$norminput1$type == "text/csv") {
-          metab_data <- read.csv(input$norminput1$datapath, header = TRUE, sep = ",", stringsAsFactors = FALSE, check.names = FALSE)
-        } else {
-          metab_data <- NULL
-        }
-      }
-      metab_data
+      read_uploaded_file(input$norminput1)
     }
   })
 
+  # Class labels
   norm_class_data <- reactive({
     if (input$normstart != 0 & normcheck2$count == 1) {
-      if (input$norminput2$type == "text/plain") {
-        class_data <- read.delim(input$norminput2$datapath, header = TRUE, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
-      } else {
-        if (input$norminput2$type == "text/csv") {
-          class_data <- read.csv(input$norminput2$datapath, header = TRUE, sep = ",", stringsAsFactors = FALSE, check.names = FALSE)
-        } else {
-          class_data <- NULL
-        }
-      }
-      class_data
+      read_uploaded_file(input$norminput2)
     }
   })
 
+  # Output folder
   session_outloc2 <- eventReactive(input$normstart, {
-    if (input$normstart != 0 & normcheck2$count == 1) {
-      cur_date <- Sys.time()
-      cur_date <- gsub(x = cur_date, pattern = "-", replacement = "")
-      cur_date <- gsub(x = cur_date, pattern = ":", replacement = "")
-      cur_date <- gsub(x = cur_date, pattern = " ", replacement = "")
-
-      outloc <- paste("~/xmsPANDAnormresults", cur_date, sep = "")
-
-      outloc
-    } else {
-      cur_date <- Sys.time()
-      cur_date <- gsub(x = cur_date, pattern = "-", replacement = "")
-      cur_date <- gsub(x = cur_date, pattern = ":", replacement = "")
-      cur_date <- gsub(x = cur_date, pattern = " ", replacement = "")
-      outloc <- paste("~/xmsPANDAnormresults", cur_date, sep = "")
-      outloc
-    }
+    dated_folder("~/xmsPANDAnormresults")
   })
 
+  # Run the comparison and prepare the download
   observeEvent(input$normstart, {
     output$normText5 <- renderText({
       if (input$normstart != 0 & normcheck2$count == 1) {
-        if (input$abs.cor.thresh == (-1)) {
-          abs.cor.thresh <- NA
-        } else {
-          abs.cor.thresh <- input$abs.cor.thresh
-        }
+        # -1 = no correlation threshold
+        abs.cor.thresh <- if (input$abs.cor.thresh == (-1)) NA else input$abs.cor.thresh
 
-        res <- compare.normalization(
-          Xmat = norm_metab_data(), Ymat = norm_class_data(), Zmat = NA, feature_table_file = NA, parentoutput_dir = session_outloc2(), class_labels_file = NA, num_replicates = 1, feat.filt.thresh = NA, summarize.replicates = TRUE, summary.method = "mean",
+        compare.normalization(
+          Xmat = norm_metab_data(), Ymat = norm_class_data(), Zmat = NA,
+          feature_table_file = NA, parentoutput_dir = session_outloc2(), class_labels_file = NA,
+          num_replicates = 1, feat.filt.thresh = NA, summarize.replicates = TRUE, summary.method = "mean",
           all.missing.thresh = 0.5, group.missing.thresh = 0.7,
-          missing.val = 0, samplermindex = NA, rep.max.missing.thresh = 0.5, summary.na.replacement = input$summary_na_replacement,
+          missing.val = 0, samplermindex = NA, rep.max.missing.thresh = 0.5,
+          summary.na.replacement = input$summary_na_replacement,
           featselmethod = "limma", pairedanalysis = FALSE,
           normalization.method = input$normalization.method, input.intensity.scale = "raw",
-          abs.cor.thresh = abs.cor.thresh, pvalue.thresh = input$pvalue.thresh, cor.fdrthresh = input$cor.fdrthresh, cex.plots = 0.7, plots.width = 8, plots.height = 8, plots.res = 600,
-          plots.type = "cairo", heatmap.col.opt = "RdBu", cor.method = "spearman", pca.ellipse = FALSE, ground_truth_file = NA,
+          abs.cor.thresh = abs.cor.thresh, pvalue.thresh = input$pvalue.thresh, cor.fdrthresh = input$cor.fdrthresh,
+          cex.plots = 0.7, plots.width = 8, plots.height = 8, plots.res = 600, plots.type = "cairo",
+          heatmap.col.opt = "RdBu", cor.method = "spearman", pca.ellipse = FALSE, ground_truth_file = NA,
           cutree.method = "default", rsd.filt.thresh = 1, alphabetical.order = TRUE,
           analysistype = input$analysistype, lme.modeltype = "RI",
           study.design = input$study.design, log2.transform.constant = input$log2.transform.constant
@@ -685,8 +478,7 @@ server <- function(input, output, session) {
 
         normdone2$count <- 1
         normcheck2$count <- 0
-        setwd(session_outloc2())
-        zip(zipfile = paste(basename(session_outloc2()), "zip", sep = "."), files = ".")
+        zip_results(session_outloc2())
         print("Processing complete. Please click on download button to save the results.")
 
         normstart <- reactiveValues(count = 0)
@@ -696,388 +488,252 @@ server <- function(input, output, session) {
     })
   })
 
+  # Analysis finished: replace the notification
   observeEvent(req(normdone2$count == 1), {
     if (!is.null(normid3)) {
       removeNotification(normid3)
-      normid3 <<- showNotification("Processing complete. Please click on download button to save the results.", duration = NULL)
+      normid3 <<- showNotification(
+        "Processing complete. Please click on download button to save the results.",
+        duration = NULL
+      )
     }
   })
 
-  output$downloadnormData <- downloadHandler(
-    filename <- function() {
-      paste(basename(session_outloc2()), "zip", sep = ".")
-    },
-    content <- function(file) {
-      fname1 <- paste(session_outloc2(), "/", basename(session_outloc2()), ".zip", sep = "")
-      file.copy(fname1, file)
-    },
-    contentType = "application/zip"
-  )
-  ##### end compare normalizaito methods
+  # Zip file with all results
+  output$downloadnormData <- download_zip(session_outloc2)
 
-  ### start pca
+  # ---- Principal component analysis (PCA) ----
+
+  # pcacheck2$count: 1 = the input is fine and the analysis can start
+  # pcadone2$count: 1 = the analysis is finished
+  # pcaid3: ID of the notification that is shown at the moment
   pcacheck2 <- reactiveValues(count = 0)
   pcadone2 <- reactiveValues(count = 0)
   pcaid3 <- NULL
 
-  eventReactive(input$pcastart, {
-    pcacheck2$count <- 0
-  })
-
+  # Check the data file (in renderText() to show the message, and directly to stop here), then start
   observeEvent(input$pcastart, {
     output$pcaText4 <- renderText({
-      shiny::validate(
-        need(input$pcainput1, "No data file was provided. Please upload your data file."),
-        need(input$pcainput1$type == "text/csv" || input$pcainput1$type == "text/plain", "The format of data file is not correct. Please upload the file with correct format.")
-      )
+      validate_data_file(input$pcainput1)
     })
-    shiny::validate(
-      need(input$pcainput1, "No data file was provided. Please upload your data file."),
-      need(input$pcainput1$type == "text/csv" || input$pcainput1$type == "text/plain", "The format of data file is not correct. Please upload the file with correct format.")
-    )
+    validate_data_file(input$pcainput1)
     pcacheck2$count <- 1
     pcaid3 <<- showNotification("Data is processing now.", duration = NULL)
   })
 
+  # Feature table
   pca_metab_data <- reactive({
     if (input$pcastart != 0 & pcacheck2$count == 1) {
-      if (input$pcainput1$type == "text/plain") {
-        metab_data <- read.delim(input$pcainput1$datapath, header = TRUE, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
-      } else {
-        if (input$pcainput1$type == "text/csv") {
-          metab_data <- read.csv(input$pcainput1$datapath, header = TRUE, sep = ",", stringsAsFactors = FALSE, check.names = FALSE)
-        } else {
-          metab_data <- NULL
-        }
-      }
-      metab_data
+      read_uploaded_file(input$pcainput1)
     }
   })
 
+  # Class labels
   pca_class_data <- reactive({
     if (input$pcastart != 0 & pcacheck2$count == 1) {
-      if (input$pcainput2$type == "text/plain") {
-        class_data <- read.delim(input$pcainput2$datapath, header = TRUE, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
-      } else {
-        if (input$pcainput2$type == "text/csv") {
-          class_data <- read.csv(input$pcainput2$datapath, header = TRUE, sep = ",", stringsAsFactors = FALSE, check.names = FALSE)
-        } else {
-          class_data <- NULL
-        }
-      }
-      class_data
+      read_uploaded_file(input$pcainput2)
     }
   })
 
+  # Output folder
   session_outloc3 <- eventReactive(input$pcastart, {
-    if (input$pcastart != 0 & pcacheck2$count == 1) {
-      cur_date <- Sys.time()
-      cur_date <- gsub(x = cur_date, pattern = "-", replacement = "")
-      cur_date <- gsub(x = cur_date, pattern = ":", replacement = "")
-      cur_date <- gsub(x = cur_date, pattern = " ", replacement = "")
-
-      outloc <- paste("~/xmsPANDApcaresults", cur_date, sep = "")
-
-      outloc
-    } else {
-      cur_date <- Sys.time()
-      cur_date <- gsub(x = cur_date, pattern = "-", replacement = "")
-      cur_date <- gsub(x = cur_date, pattern = ":", replacement = "")
-      cur_date <- gsub(x = cur_date, pattern = " ", replacement = "")
-      outloc <- paste("~/xmsPANDApcaresults", cur_date, sep = "")
-      outloc
-    }
+    dated_folder("~/xmsPANDApcaresults")
   })
 
+  # Make the plots and prepare the download
   output$pcaText5 <- renderPrint({
     if (input$pcastart != 0 & pcacheck2$count == 1) {
-      pca_ellipse_val <- (input$pca.ellipse)
-      if (pca_ellipse_val == "TRUE") {
-        pcares <- get_pcascoredistplots(
-          X = pca_metab_data(), Y = pca_class_data(), feature_table_file = NA, parentoutput_dir = session_outloc3(), class_labels_file = NA, sample.col.opt = input$pca.sample.color.theme,
-          plots.width = 2000, plots.height = 2000, plots.res = 300, alphacol = 0.3, col_vec = NA, pairedanalysis = input$pca.pairedanalysis, pca.cex.val = 2, legendlocation = "topright",
-          pca.ellipse = TRUE, ellipse.conf.level = 0.95, filename = "PCA_results", paireddesign = NA, newdevice = TRUE,
-          lineplot.col.opt = input$pca.sample.color.theme, lineplot.lty.option = c("solid", "dashed", "dotted", "dotdash", "longdash", "twodash"),
-          timeseries.lineplots = input$pca.timeseries.lineplots, pcacenter = TRUE, pcascale = TRUE, alphabetical.order = input$pca.alphabetical.order, analysistype = input$pca.analysistype, lme.modeltype = lme.modeltype
-        )
-      } else {
-        pcares <- get_pcascoredistplots(
-          X = pca_metab_data(), Y = pca_class_data(), feature_table_file = NA, parentoutput_dir = session_outloc3(), class_labels_file = NA, sample.col.opt = input$pca.sample.color.theme,
-          plots.width = 2000, plots.height = 2000, plots.res = 300, alphacol = 0.3, col_vec = NA, pairedanalysis = input$pca.pairedanalysis, pca.cex.val = 2, legendlocation = "topright",
-          pca.ellipse = FALSE, ellipse.conf.level = 0.95, filename = "PCA_results", paireddesign = NA, newdevice = TRUE,
-          lineplot.col.opt = input$pca.sample.color.theme, lineplot.lty.option = c("solid", "dashed", "dotted", "dotdash", "longdash", "twodash"),
-          timeseries.lineplots = input$pca.timeseries.lineplots, pcacenter = TRUE, pcascale = TRUE,
-          alphabetical.order = input$pca.alphabetical.order, analysistype = input$pca.analysistype, lme.modeltype = lme.modeltype
-        )
-      }
+      pca_ellipse <- as_flag(input$pca.ellipse)
+      get_pcascoredistplots(
+        X = pca_metab_data(), Y = pca_class_data(),
+        feature_table_file = NA, parentoutput_dir = session_outloc3(), class_labels_file = NA,
+        sample.col.opt = input$pca.sample.color.theme,
+        plots.width = 2000, plots.height = 2000, plots.res = 300, alphacol = 0.3, col_vec = NA,
+        pairedanalysis = input$pca.pairedanalysis, pca.cex.val = 2, legendlocation = "topright",
+        pca.ellipse = pca_ellipse, ellipse.conf.level = 0.95,
+        filename = "PCA_results", paireddesign = NA, newdevice = TRUE,
+        lineplot.col.opt = input$pca.sample.color.theme,
+        lineplot.lty.option = c("solid", "dashed", "dotted", "dotdash", "longdash", "twodash"),
+        timeseries.lineplots = input$pca.timeseries.lineplots, pcacenter = TRUE, pcascale = TRUE,
+        alphabetical.order = input$pca.alphabetical.order,
+        analysistype = input$pca.analysistype, lme.modeltype = lme.modeltype
+      )
 
       pcadone2$count <- 1
       pcacheck2$count <- 0
-      setwd(session_outloc3())
-
-      zip(zipfile = paste(basename(session_outloc3()), "zip", sep = "."), files = ".")
-
+      zip_results(session_outloc3())
       print("Processing complete. Please click on download button to save the results.")
 
-      pcacheck2$count <- 0
-
-      pcastart <- reactiveValues(count = 0)
+      # renderPrint() would also show the value of the last line
+      invisible(NULL)
     }
   })
 
+  # Analysis finished: replace the notification and look for the PDF file
   observeEvent(req(pcadone2$count == 1), {
     if (!is.null(pcaid3)) {
       removeNotification(pcaid3)
-      pcaid3 <<- showNotification("Processing complete. Click on Download Results to save the results.", duration = NULL)
+      pcaid3 <<- showNotification(
+        "Processing complete. Click on Download Results to save the results.",
+        duration = NULL
+      )
     }
 
     output$pcaoutput_results <- renderText({
-      pcal1 <- list.files(paste(session_outloc3()), ".pdf", recursive = FALSE, full.names = FALSE)
-
-      filename <- normalizePath(file.path(session_outloc3(), pcal1))
-
-      PDFfile <- filename
-      print(paste("file exists:", file.exists(PDFfile)))
-      list(src = PDFfile)
+      find_result_pdf(session_outloc3())
     })
   })
 
-  output$downloadpcaData <- downloadHandler(
-    filename <- function() {
-      paste(basename(session_outloc3()), "zip", sep = ".")
-    },
-    content <- function(file) {
-      fname1 <- paste(session_outloc3(), "/", basename(session_outloc3()), ".zip", sep = "")
-      file.copy(fname1, file)
-    },
-    contentType = "application/zip"
-  )
+  # Zip file with all results
+  output$downloadpcaData <- download_zip(session_outloc3)
 
-  ### start boxplot
+  # ---- Boxplots ----
+
+  # boxplotcheck2$count: 1 = the input is fine and the analysis can start
+  # boxplotdone2$count: 1 = the analysis is finished
+  # boxplotid3: ID of the notification that is shown at the moment
   boxplotcheck2 <- reactiveValues(count = 0)
   boxplotdone2 <- reactiveValues(count = 0)
   boxplotid3 <- NULL
 
-  eventReactive(input$boxplotstart, {
-    boxplotcheck2$count <- 0
-  })
-
+  # Check the data file (in renderText() to show the message, and directly to stop here), then start
   observeEvent(input$boxplotstart, {
     output$boxplotText4 <- renderText({
-      shiny::validate(
-        need(input$boxplotinput1, "No data file was provided. Please upload your data file."),
-        need(input$boxplotinput1$type == "text/csv" || input$boxplotinput1$type == "text/plain", "The format of data file is not correct. Please upload the file with correct format.")
-      )
+      validate_data_file(input$boxplotinput1)
     })
-    shiny::validate(
-      need(input$boxplotinput1, "No data file was provided. Please upload your data file."),
-      need(input$boxplotinput1$type == "text/csv" || input$boxplotinput1$type == "text/plain", "The format of data file is not correct. Please upload the file with correct format.")
-    )
+    validate_data_file(input$boxplotinput1)
     boxplotcheck2$count <- 1
     boxplotid3 <<- showNotification("Data is processing now.", duration = NULL)
   })
 
+  # Feature table
   boxplot_metab_data <- reactive({
     if (input$boxplotstart != 0 & boxplotcheck2$count == 1) {
-      if (input$boxplotinput1$type == "text/plain") {
-        metab_data <- read.delim(input$boxplotinput1$datapath, header = TRUE, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
-      } else {
-        if (input$boxplotinput1$type == "text/csv") {
-          metab_data <- read.csv(input$boxplotinput1$datapath, header = TRUE, sep = ",", stringsAsFactors = FALSE, check.names = FALSE)
-        } else {
-          metab_data <- NULL
-        }
-      }
-      metab_data
+      read_uploaded_file(input$boxplotinput1)
     }
   })
 
+  # Class labels
   boxplot_class_data <- reactive({
     if (input$boxplotstart != 0 & boxplotcheck2$count == 1) {
-      if (input$boxplotinput2$type == "text/plain") {
-        class_data <- read.delim(input$boxplotinput2$datapath, header = TRUE, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
-      } else {
-        if (input$boxplotinput2$type == "text/csv") {
-          class_data <- read.csv(input$boxplotinput2$datapath, header = TRUE, sep = ",", stringsAsFactors = FALSE, check.names = FALSE)
-        } else {
-          class_data <- NULL
-        }
-      }
-      class_data
+      read_uploaded_file(input$boxplotinput2)
     }
   })
 
+  # Output folder
   session_boxplotoutloc3 <- eventReactive(input$boxplotstart, {
-    if (input$boxplotstart != 0 & boxplotcheck2$count == 1) {
-      cur_date <- Sys.time()
-      cur_date <- gsub(x = cur_date, pattern = "-", replacement = "")
-      cur_date <- gsub(x = cur_date, pattern = ":", replacement = "")
-      cur_date <- gsub(x = cur_date, pattern = " ", replacement = "")
-
-      boxplotoutloc <- paste("~/xmsPANDAboxplots", cur_date, sep = "")
-
-      boxplotoutloc
-    } else {
-      cur_date <- Sys.time()
-      cur_date <- gsub(x = cur_date, pattern = "-", replacement = "")
-      cur_date <- gsub(x = cur_date, pattern = ":", replacement = "")
-      cur_date <- gsub(x = cur_date, pattern = " ", replacement = "")
-      boxplotoutloc <- paste("~/xmsPANDAboxplots", cur_date, sep = "")
-      boxplotoutloc
-    }
+    dated_folder("~/xmsPANDAboxplots")
   })
 
+  # Make the plots and prepare the download
   output$boxplotText5 <- renderPrint({
     if (input$boxplotstart != 0 & boxplotcheck2$count == 1) {
-      boxplot_ylab <- (input$boxplot.ylabel.text)
-
+      # limits of the y-axis; NA = automatic (both limits are -1)
       if (input$boxplot.min.ylim == (-1) && input$boxplot.max.ylim == (-1)) {
-        boxplotres <- get_boxplots(
-          X = boxplot_metab_data(), Y = boxplot_class_data(), feature_table_file = NA, parentoutput_dir = session_boxplotoutloc3(), class_labels_file = NA,
-          boxplot.col.opt = input$boxplot.sample.color.theme,
-          alphacol = 1, newdevice = TRUE, cex.plots = 0.8, replace.by.NA = FALSE, pairedanalysis = FALSE,
-          filename = "boxplots",
-          ylabel = boxplot_ylab,
-          alphabetical.order = input$boxplot.alphabetical.order, name = NA,
-          add.jitter = input$boxplot_jitter_1, add.pvalues = input$boxplot_pvalues_1, class.levels = NA, fill.plots = TRUE,
-          connectpairedsamples = FALSE, boxplot.type = input$boxplot.type,
-          study.design = input$boxplot.analysistype,
-          multiple.figures.perpanel = FALSE, ggplot.type1 = input$boxplot.ggplot.type1, replace.outliers = FALSE,
-          plot.height = input$boxplot.plots.height, plot.width = input$boxplot.plots.width,
-          extra_text = NA, group_by_mat = NA, position_dodge_width = 0.75,
-          numnodes = 2, hightlight.points = FALSE, ref.group.val = FALSE, facet.nrow = 1
-        )
+        ylim.val <- NA
       } else {
-        boxplotres <- get_boxplots(
-          X = boxplot_metab_data(), Y = boxplot_class_data(), feature_table_file = NA, parentoutput_dir = session_boxplotoutloc3(), class_labels_file = NA,
-          boxplot.col.opt = input$boxplot.sample.color.theme,
-          alphacol = 1, newdevice = TRUE, cex.plots = 0.8, replace.by.NA = FALSE, pairedanalysis = FALSE,
-          filename = "boxplots",
-          ylabel = boxplot_ylab,
-          alphabetical.order = input$boxplot.alphabetical.order, name = NA,
-          add.jitter = input$boxplot_jitter_1, add.pvalues = input$boxplot_pvalues_1, class.levels = NA, fill.plots = TRUE,
-          connectpairedsamples = FALSE, boxplot.type = input$boxplot.type,
-          study.design = input$boxplot.analysistype,
-          multiple.figures.perpanel = FALSE, ggplot.type1 = input$boxplot.ggplot.type1, replace.outliers = FALSE,
-          plot.height = input$boxplot.plots.height, plot.width = input$boxplot.plots.width,
-          extra_text = NA, group_by_mat = NA, position_dodge_width = 0.75,
-          numnodes = 2, hightlight.points = FALSE, ref.group.val = FALSE, facet.nrow = 1, ylim.val = c(input$boxplot.min.ylim, input$boxplot.max.ylim)
-        )
+        ylim.val <- c(input$boxplot.min.ylim, input$boxplot.max.ylim)
       }
+
+      get_boxplots(
+        X = boxplot_metab_data(), Y = boxplot_class_data(),
+        feature_table_file = NA, parentoutput_dir = session_boxplotoutloc3(), class_labels_file = NA,
+        boxplot.col.opt = input$boxplot.sample.color.theme,
+        alphacol = 1, newdevice = TRUE, cex.plots = 0.8, replace.by.NA = FALSE, pairedanalysis = FALSE,
+        filename = "boxplots",
+        ylabel = input$boxplot.ylabel.text,
+        alphabetical.order = input$boxplot.alphabetical.order, name = NA,
+        add.jitter = input$boxplot_jitter_1, add.pvalues = input$boxplot_pvalues_1,
+        class.levels = NA, fill.plots = TRUE,
+        connectpairedsamples = FALSE, boxplot.type = input$boxplot.type,
+        study.design = input$boxplot.analysistype,
+        multiple.figures.perpanel = FALSE, ggplot.type1 = input$boxplot.ggplot.type1, replace.outliers = FALSE,
+        plot.height = input$boxplot.plots.height, plot.width = input$boxplot.plots.width,
+        extra_text = NA, group_by_mat = NA, position_dodge_width = 0.75,
+        numnodes = 2, hightlight.points = FALSE, ref.group.val = FALSE, facet.nrow = 1,
+        ylim.val = ylim.val
+      )
 
       boxplotdone2$count <- 1
       boxplotcheck2$count <- 0
-      setwd(session_boxplotoutloc3())
-
-      zip(zipfile = paste(basename(session_boxplotoutloc3()), "zip", sep = "."), files = ".")
-
+      zip_results(session_boxplotoutloc3())
       print("Processing complete. Please click on download button to save the results.")
 
-      boxplotcheck2$count <- 0
-
-      boxplotstart <- reactiveValues(count = 0)
+      # renderPrint() would also show the value of the last line
+      invisible(NULL)
     }
   })
 
+  # Analysis finished: replace the notification and look for the PDF file
   observeEvent(req(boxplotdone2$count == 1), {
     if (!is.null(boxplotid3)) {
       removeNotification(boxplotid3)
-      boxplotid3 <<- showNotification("Processing complete. Click on Download Results to save the results.", duration = NULL)
+      boxplotid3 <<- showNotification(
+        "Processing complete. Click on Download Results to save the results.",
+        duration = NULL
+      )
     }
 
     output$boxplotoutput_results <- renderText({
-      boxplotl1 <- list.files(paste(session_boxplotoutloc3()), ".pdf", recursive = FALSE, full.names = FALSE)
-
-      filename <- normalizePath(file.path(session_boxplotoutloc3(), boxplotl1))
-
-      PDFfile <- filename
-      print(paste("file exists:", file.exists(PDFfile)))
-      list(src = PDFfile)
+      find_result_pdf(session_boxplotoutloc3())
     })
   })
 
-  output$downloadboxplotData <- downloadHandler(
-    filename <- function() {
-      paste(basename(session_boxplotoutloc3()), "zip", sep = ".")
-    },
-    content <- function(file) {
-      fname1 <- paste(session_boxplotoutloc3(), "/", basename(session_boxplotoutloc3()), ".zip", sep = "")
-      file.copy(fname1, file)
-    },
-    contentType = "application/zip"
-  )
+  # Zip file with all results
+  output$downloadboxplotData <- download_zip(session_boxplotoutloc3)
 
-  #### Functional Class Scoring
+  # ---- Functional class scoring (pathway analysis) ----
+
+  # check2$count: 1 = the input is fine and the analysis can start
+  # done2$cluster_table: table with the results (one empty column until the analysis is finished)
+  # id3: ID of the notification that is shown at the moment
   check2 <- reactiveValues(count = 0)
   done2 <- reactiveValues(cluster_table = matrix())
   id3 <- NULL
 
+  # Click on the start button: reset the status
   observeEvent(input$start2, {
     check2$count <- 0
   })
 
+  # Check the data file (in renderText() to show the message, and directly to stop here), then start
   observeEvent(input$start2, {
     output$nText4A <- renderText({
-      shiny::validate(
-        need(input$clusterinput, "No data file was provided. Please upload your data file."),
-        need(input$clusterinput$type == "text/csv" || input$clusterinput$type == "text/plain", "The format of data file is not correct. Please upload the file with correct format.")
-      )
+      validate_data_file(input$clusterinput)
     })
-    shiny::validate(
-      need(input$clusterinput, "No data file was provided. Please upload your data file."),
-      need(input$clusterinput$type == "text/csv" || input$clusterinput$type == "text/plain", "The format of data file is not correct. Please upload the file with correct format.")
-    )
+    validate_data_file(input$clusterinput)
     check2$count <- 1
-    id3 <<- showNotification(paste("Data is processing now using the ", input$fcs.database, "  database", sep = ""), duration = NULL)
+    id3 <<- showNotification(
+      paste0("Data is processing now using the ", input$fcs.database, "  database"),
+      duration = NULL
+    )
   })
 
+  # Table with the IDs and the statistics of the metabolites
   cluster_metab_data <- reactive({
     if (input$start2 != 0 & check2$count == 1) {
-      if (input$clusterinput$type == "text/plain") {
-        metab_data <- read.delim(input$clusterinput$datapath, header = TRUE, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
-      } else {
-        if (input$clusterinput$type == "text/csv") {
-          metab_data <- read.csv(input$clusterinput$datapath, header = TRUE, sep = ",", stringsAsFactors = FALSE, check.names = FALSE)
-        } else {
-          metab_data <- NULL
-        }
-      }
-      metab_data
+      read_uploaded_file(input$clusterinput)
     }
   })
 
+  # Reference sets of the user, only for the database "custom"
   cluster_metab_data2 <- reactive({
     if (input$start2 != 0 & check2$count == 1 & input$fcs.database == "custom") {
-      if (input$clusterinput2$type == "text/plain") {
-        metab_data <- read.delim(input$clusterinput2$datapath, header = TRUE, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
-      } else {
-        if (input$clusterinput2$type == "text/csv") {
-          metab_data <- read.csv(input$clusterinput2$datapath, header = TRUE, sep = ",", stringsAsFactors = FALSE, check.names = FALSE)
-        } else {
-          metab_data <- NULL
-        }
-      }
-      metab_data
+      read_uploaded_file(input$clusterinput2)
     }
   })
 
+  # Annotation file that links the features to the IDs of the database (optional)
   cluster_metab_data3 <- reactive({
     if (input$start2 != 0 & check2$count == 1 & input$fcs.upload.annotation.file == "TRUE") {
-      if (input$clusterinput3$type == "text/plain") {
-        metab_data <- read.delim(input$clusterinput3$datapath, header = TRUE, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
-      } else {
-        if (input$clusterinput3$type == "text/csv") {
-          metab_data <- read.csv(input$clusterinput3$datapath, header = TRUE, sep = ",", stringsAsFactors = FALSE, check.names = FALSE)
-        } else {
-          metab_data <- NULL
-        }
-      }
-      metab_data
+      read_uploaded_file(input$clusterinput3)
     }
   })
 
+  # Run the analysis. The result is saved in done2$cluster_table
   output$nText5A <- renderPrint({
     if (input$start2 != 0 & check2$count == 1) {
+      # KEGG code of the organism
       kegg_species_code <- switch(isolate(input$kegg_species_code),
         "Homo sapiens(default)" = "hsa",
         "Mus musculus" = "mmu",
@@ -1089,14 +745,7 @@ server <- function(input, output, session) {
         "C. elegans" = "cel",
         "Drosophila melanogaster" = "dme"
       )
-
-      database <- input$fcs.database
-
-      if (isolate(input$type.statistic) == "TRUE") {
-        type.statistic <- "p-value"
-      } else {
-        type.statistic <- "other"
-      }
+      type.statistic <- if (isolate(input$type.statistic) == "TRUE") "p-value" else "other"
 
       if (isolate(input$fcs.upload.annotation.file) == "TRUE") {
         target.data.annot <- cluster_metab_data3()
@@ -1104,343 +753,231 @@ server <- function(input, output, session) {
         target.data.annot <- "none"
       }
 
-      if (database == "custom") {
-        done2$cluster_table <- get_fcs(
-          target.data = cluster_metab_data(), target.data.annot = target.data.annot,
-          kegg_species_code = kegg_species_code, database = "custom", type.statistic = type.statistic,
-          fcs.min.hits = input$fcs.min.hits, reference_set = cluster_metab_data2(), itrs = input$fcs.itrs
-        )
-      } else {
-        done2$cluster_table <- get_fcs(target.data = cluster_metab_data(), target.data.annot = target.data.annot, kegg_species_code = kegg_species_code, database = input$fcs.database, type.statistic = type.statistic, fcs.min.hits = input$fcs.min.hits, reference_set = NA, itrs = input$fcs.itrs)
-      }
+      done2$cluster_table <- get_fcs(
+        target.data = cluster_metab_data(), target.data.annot = target.data.annot,
+        kegg_species_code = kegg_species_code, database = input$fcs.database,
+        type.statistic = type.statistic, fcs.min.hits = input$fcs.min.hits,
+        reference_set = if (input$fcs.database == "custom") cluster_metab_data2() else NA,
+        itrs = input$fcs.itrs
+      )
       check2$count <- 0
 
-      NULL
-
-      start2 <- reactiveValues(count = 0)
+      # renderPrint() would also show the value of the last line
+      invisible(NULL)
     }
   })
 
+  # Hidden outputs for the UI: 1 = show the file input for the reference sets / for the annotation file
   output$checkfcsdatabase <- reactive({
-    if (input$fcs.database == "custom") {
-      1
-    } else {
-      0
-    }
+    if (input$fcs.database == "custom") 1 else 0
   })
-
   outputOptions(output, "checkfcsdatabase", suspendWhenHidden = FALSE)
 
   output$checkannotfile <- reactive({
-    if (input$fcs.upload.annotation.file == "TRUE") {
-      1
-    } else {
-      0
-    }
+    if (input$fcs.upload.annotation.file == "TRUE") 1 else 0
   })
-
   outputOptions(output, "checkannotfile", suspendWhenHidden = FALSE)
 
+  # Analysis finished (the table has more than one column): replace the notification and show the table
   observeEvent(req(dim(done2$cluster_table)[2] > 1), {
     if (!is.null(id3)) {
       removeNotification(id3)
-      id3 <<- showNotification("Processing complete. Click on View Results to view or download the results.", duration = NULL)
+      id3 <<- showNotification(
+        "Processing complete. Click on View Results to view or download the results.",
+        duration = NULL
+      )
     }
 
     table1 <- done2$cluster_table
     table1[, 1] <- as.character(table1[, 1])
-
+    # the IDs of the metabolites (XID) are separated by ";". The tab allows line breaks in the table
     table1$XID <- gsub(as.character(table1$XID), pattern = ";", replacement = ";\t")
-    if (input$fcs.database == "pathway") {
-      map_cpd <- paste(table1[, 1], "+", as.character(table1$XID), sep = "")
 
-      temp_pattern <- paste(" ", input$path.bg.color, "+", sep = "")
-      map_cpd <- gsub(as.character(map_cpd), pattern = ";", replacement = temp_pattern)
-      map_cpd <- paste(map_cpd, " ", input$path.bg.color, sep = "")
-
-      table1[, 1] <- paste("<a target='_blank' href='https://www.genome.jp/kegg-bin/show_pathway?", map_cpd, "'>", table1[, 1], "</a>", sep = "")
-    } else {
-      if (input$fcs.database == "brite") {
-        map_cpd <- paste(table1[, 1], ".keg+", as.character(table1$XID), sep = "")
-
-        temp_pattern <- paste(" ", input$path.bg.color, "+", sep = "")
-        map_cpd <- gsub(as.character(map_cpd), pattern = ";", replacement = temp_pattern)
-        map_cpd <- paste(map_cpd, " ", input$path.bg.color, sep = "")
-
-        table1[, 1] <- paste("<a target='_blank' href='https://www.genome.jp/kegg-bin/get_htext?", map_cpd, "'>", table1[, 1], "</a>", sep = "")
-      } else {
-        if (input$fcs.database == "module") {
-          map_cpd <- paste(table1[, 1], "+", as.character(table1$XID), sep = "")
-
-          temp_pattern <- paste("+", sep = "")
-          map_cpd <- gsub(as.character(map_cpd), pattern = ";", replacement = temp_pattern)
-
-          table1[, 1] <- paste("<a target='_blank' href='https://www.genome.jp/kegg-bin/show_module?", map_cpd, "'>", table1[, 1], "</a>", sep = "")
-        } else {
-          if (input$fcs.database == "kegg_atlas") {
-            map_cpd <- paste(table1[, 1], "+", as.character(table1$XID), sep = "")
-
-            temp_pattern <- paste(" ", input$path.bg.color, "+", sep = "")
-            map_cpd <- gsub(as.character(map_cpd), pattern = ";", replacement = temp_pattern)
-            map_cpd <- paste(map_cpd, " ", input$path.bg.color, sep = "")
-
-            table1[, 1] <- paste("<a target='_blank' href='https://www.genome.jp/kegg-bin/show_pathway?", map_cpd, "'>", table1[, 1], "</a>", sep = "")
-          }
-        }
-      }
-    }
-    all <- dim(table1)[1]
-    if (all > 1000) {
-      lines <- c(5, 10, 50, 100, 500, 1000, all)
-    } else {
-      lines <- c(5, 10, 50, 100, 500, 1000)
+    # Links to the KEGG website in the first column. The link has the ID of the set and its metabolites,
+    # which are marked with the selected color ("<set>+<XID> <color>+<XID> <color>"; modules without color)
+    if (input$fcs.database %in% c("pathway", "kegg_atlas", "brite")) {
+      is_brite <- input$fcs.database == "brite"
+      query <- paste0(table1[, 1], if (is_brite) ".keg+" else "+", table1$XID)
+      query <- gsub(query, pattern = ";", replacement = paste0(" ", input$path.bg.color, "+"))
+      query <- paste0(query, " ", input$path.bg.color)
+      table1[, 1] <- kegg_link(table1[, 1], query, page = if (is_brite) "get_htext" else "show_pathway")
+    } else if (input$fcs.database == "module") {
+      query <- gsub(paste0(table1[, 1], "+", table1$XID), pattern = ";", replacement = "+")
+      table1[, 1] <- kegg_link(table1[, 1], query, page = "show_module")
     }
 
+    lines <- page_lengths(dim(table1)[1])
     output$pathwaytb <- renderDT(
       table1,
       options = list(dom = "lrtip", lengthMenu = lines), rownames = FALSE, escape = FALSE
     )
   })
 
+  # Same table, but the links have only the ID of the pathway
   output$pathwaytb1 <- renderDataTable({
     table <- done2$cluster_table
     table[, 1] <- as.character(table[, 1])
 
     for (i in 1:dim(table)[1]) {
-      if (isolate(input$fcs.database) == "pathway") {
-        table[i, 1] <- paste("<a target='_blank' href='https://www.genome.jp/kegg-bin/show_pathway?", table[i, 1], "'>", table[i, 1], "</a>", sep = "")
-      } else {
-        if (isolate(input$fcs.database) == "kegg_atlas") {
-          table[i, 1] <- paste("<a target='_blank' href='https://www.genome.jp/kegg-bin/show_pathway?", table[i, 1], "'>", table[i, 1], "</a>", sep = "")
-        }
+      if (isolate(input$fcs.database) %in% c("pathway", "kegg_atlas")) {
+        table[i, 1] <- kegg_link(table[i, 1], query = table[i, 1])
       }
     }
 
-    all <- dim(table)[1]
-    if (all > 1000) {
-      lines <- c(5, 10, 50, 100, 500, 1000, all)
-    } else {
-      lines <- c(5, 10, 50, 100, 500, 1000)
-    }
-
+    lines <- page_lengths(dim(table)[1])
     datatable(table, options = list(dom = "lrtip", lengthMenu = lines), rownames = FALSE, escape = FALSE)
   })
 
+  # Download of the table as csv file
   output$downloadtableData <- downloadHandler(
     filename = function() {
-      if (input$fcs.database == "pathway") {
-        paste("pathway_table", ".csv", sep = "")
-      } else {
-        paste("custom_table", ".csv", sep = "")
-      }
+      if (input$fcs.database == "pathway") "pathway_table.csv" else "custom_table.csv"
     },
     content = function(file) {
       write.csv(done2$cluster_table, file, row.names = FALSE)
     }
   )
 
+  # Hidden output for the UI: 1 = there are results
   output$checktable1 <- reactive({
-    if (dim(done2$cluster_table)[2] > 1) {
-      1
-    } else {
-      0
-    }
+    if (dim(done2$cluster_table)[2] > 1) 1 else 0
   })
   outputOptions(output, "checktable1", suspendWhenHidden = FALSE)
 
   output$downloadbutton <- renderUI({
     column(12,
       style = "margin-top:20px;text-align:right;",
-      downloadButton(style = "background-color:#417ee0;color:#ffffff;", outputId = "downloadtableData", label = "Download Table")
+      downloadButton(
+        style = "background-color:#417ee0;color:#ffffff;",
+        outputId = "downloadtableData", label = "Download Table"
+      )
     )
   })
 
+  # ---- Metabolite quantification ----
+
+  # check3$count: 1 = the input is fine and the analysis can start
+  # done3$count: 1 = the analysis is finished
+  # id4: ID of the notification that is shown at the moment
   check3 <- reactiveValues(count = 0)
   done3 <- reactiveValues(count = 0)
   id4 <- NULL
-  observeEvent(input$start3, {
-    check3$count <- 0
-  })
 
-  observeEvent(input$start3, {
-    output$nText6 <- renderText({
-      shiny::validate(
-        need(input$featuretable_file, "No feature table provided. Please upload your feature table."),
-        need(input$featuretable_file$type == "text/csv" || input$featuretable_file$type == "text/plain", "The format of feature table is not correct. Please upload the file with correct format."),
-        need(input$classlabel_file, "No class label file was provided. Please upload your class label file."),
-        need(input$classlabel_file$type == "text/csv" || input$classlabel_file$type == "text/plain", "The format of class label file is not correct. Please upload the file with correct format."),
-        need(input$ref_meta_file, "No standard metabolite library file was provided. Please upload your data file."),
-        need(input$ref_meta_file$type == "text/csv" || input$ref_meta_file$type == "text/plain", "The format of standard metabolite library file is not correct. Please upload the file with correct format."),
-        need(any(c(input$step1, input$step2, input$step3)), "Please select at least one step."),
-        if (input$step3) {
-          need(input$foldchange_file, "No fold change file was provided. Please upload your data file.")
-        },
-        if (input$step3) {
-          need(input$foldchange_file$type == "text/csv" || input$foldchange_file$type == "text/plain", "The format of fold change file is not correct. Please upload the file with correct format.")
-        }
-      )
-    })
+  # Stop with a message in the app if a file is missing or has the wrong format, or if no step is selected.
+  # The fold change file is only needed for step 3
+  validate_quant_inputs <- function() {
     shiny::validate(
       need(input$featuretable_file, "No feature table provided. Please upload your feature table."),
-      need(input$featuretable_file$type == "text/csv" || input$featuretable_file$type == "text/plain", "The format of feature table is not correct. Please upload the file with correct format."),
+      need(
+        is_text_file(input$featuretable_file),
+        "The format of feature table is not correct. Please upload the file with correct format."
+      ),
       need(input$classlabel_file, "No class label file was provided. Please upload your class label file."),
-      need(input$classlabel_file$type == "text/csv" || input$classlabel_file$type == "text/plain", "The format of class label file is not correct. Please upload the file with correct format."),
+      need(
+        is_text_file(input$classlabel_file),
+        "The format of class label file is not correct. Please upload the file with correct format."
+      ),
       need(input$ref_meta_file, "No standard metabolite library file was provided. Please upload your data file."),
-      need(input$ref_meta_file$type == "text/csv" || input$ref_meta_file$type == "text/plain", "The format of standard metabolite library file is not correct. Please upload the file with correct format."),
+      need(
+        is_text_file(input$ref_meta_file),
+        "The format of standard metabolite library file is not correct. Please upload the file with correct format."
+      ),
       need(any(c(input$step1, input$step2, input$step3)), "Please select at least one step."),
       if (input$step3) {
         need(input$foldchange_file, "No fold change file was provided. Please upload your data file.")
       },
       if (input$step3) {
-        need(input$foldchange_file$type == "text/csv" || input$foldchange_file$type == "text/plain", "The format of fold change file is not correct. Please upload the file with correct format.")
+        need(
+          is_text_file(input$foldchange_file),
+          "The format of fold change file is not correct. Please upload the file with correct format."
+        )
       }
     )
+  }
+
+  # Click on the start button: reset the status
+  observeEvent(input$start3, {
+    check3$count <- 0
+  })
+
+  # Check the input (in renderText() to show the message, and directly to stop here), then start
+  observeEvent(input$start3, {
+    output$nText6 <- renderText({
+      validate_quant_inputs()
+    })
+    validate_quant_inputs()
     check3$count <- 1
     id4 <<- showNotification("Data is processing now.", duration = NULL)
   })
 
+  # Feature table
   featuretable_file <- reactive({
     if (input$start3 != 0 & check3$count == 1 & !is.null(input$featuretable_file$name)) {
-      if ((input$featuretable_file$type == "text/csv" || input$featuretable_file$type == "text/plain")) {
-        req(input$featuretable_file)
-        if (input$featuretable_file$type == "text/plain") {
-          featuretable_file <- read.delim(input$featuretable_file$datapath, header = TRUE, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
-        } else {
-          if (input$featuretable_file$type == "text/csv") {
-            featuretable_file <- read.csv(input$featuretable_file$datapath, header = TRUE, sep = ",", stringsAsFactors = FALSE, check.names = FALSE)
-          }
-        }
-        featuretable_file
-      }
+      read_uploaded_file(input$featuretable_file)
     }
   })
 
+  # Class labels
   classlabel_file <- reactive({
     if (input$start3 != 0 & check3$count == 1 & !is.null(input$classlabel_file$name)) {
-      if ((input$classlabel_file$type == "text/csv" || input$classlabel_file$type == "text/plain")) {
-        req(input$classlabel_file)
-        if (input$classlabel_file$type == "text/plain") {
-          classlabel_file <- read.delim(input$classlabel_file$datapath, header = TRUE, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
-        } else {
-          if (input$classlabel_file$type == "text/csv") {
-            classlabel_file <- read.csv(input$classlabel_file$datapath, header = TRUE, sep = ",", stringsAsFactors = FALSE, check.names = FALSE)
-          }
-        }
-        classlabel_file
-      }
+      read_uploaded_file(input$classlabel_file)
     }
   })
 
+  # Library of the standard metabolites
   ref_meta_file <- reactive({
     if (input$start3 != 0 & check3$count == 1 & !is.null(input$ref_meta_file$name)) {
-      if ((input$ref_meta_file$type == "text/csv" || input$ref_meta_file$type == "text/plain")) {
-        req(input$ref_meta_file)
-        if (input$ref_meta_file$type == "text/plain") {
-          ref_meta_file <- read.delim(input$ref_meta_file$datapath, header = TRUE, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
-        } else {
-          if (input$ref_meta_file$type == "text/csv") {
-            ref_meta_file <- read.csv(input$ref_meta_file$datapath, header = TRUE, sep = ",", stringsAsFactors = FALSE, check.names = FALSE)
-          }
-        }
-        ref_meta_file
-      }
+      read_uploaded_file(input$ref_meta_file)
     }
   })
 
+  # Fold changes for the KEGG maps; NA if step 3 is not selected
   foldchange_file <- reactive({
     if (input$start3 != 0 & check3$count == 1 & input$step3 & !is.null(input$foldchange_file$name)) {
-      if ((input$foldchange_file$type == "text/csv" || input$foldchange_file$type == "text/plain")) {
-        req(input$foldchange_file)
-        if (input$foldchange_file$type == "text/plain") {
-          foldchange_file <- read.delim(input$foldchange_file$datapath, header = TRUE, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
-        } else {
-          if (input$foldchange_file$type == "text/csv") {
-            foldchange_file <- read.csv(input$foldchange_file$datapath, header = TRUE, sep = ",", stringsAsFactors = FALSE, check.names = FALSE)
-          }
-        }
-        foldchange_file
-      }
+      read_uploaded_file(input$foldchange_file)
     } else {
       NA
     }
   })
 
+  # Output folder
   session_outloc_quant <- reactive({
-    cur_date <- Sys.time()
-    cur_date <- gsub(x = cur_date, pattern = "-", replacement = "")
-    cur_date <- gsub(x = cur_date, pattern = ":", replacement = "")
-    cur_date <- gsub(x = cur_date, pattern = " ", replacement = "")
-    outloc <- paste("~/metabolite_quantification_analysis_results", cur_date, sep = "")
-    outloc
+    dated_folder("~/metabolite_quantification_analysis_results")
   })
 
+  # Run the selected steps of the quantification and prepare the download
   output$nText7 <- renderText({
     if (input$start3 != 0 & check3$count == 1) {
       isolate({
-        steps <- ""
+        # numbers of the selected steps, e.g. "13" for the steps 1 and 3
+        steps <- paste0("", if (input$step1) "1", if (input$step2) "2", if (input$step3) "3")
+
+        # settings of step 1
+        groupcheck <- FALSE
+        targetID <- NA
         if (input$step1) {
-          steps <- paste(steps, "1", sep = "")
-          if (input$groupcheck == "TRUE") {
-            groupcheck <- TRUE
-          } else {
-            groupcheck <- FALSE
-          }
-          if (input$targetID == "") {
-            targetID <- NA
-          } else {
+          groupcheck <- as_flag(input$groupcheck)
+          if (input$targetID != "") {
             targetID <- unlist(strsplit(input$targetID, split = ","))
           }
-        } else {
-          groupcheck <- FALSE
-          targetID <- NA
         }
-        if (input$step2) {
-          steps <- paste(steps, "2", sep = "")
-        }
+
+        # settings of step 3 (KEGG maps)
+        minhit <- 3
+        highcolor <- "red"
+        lowcolor <- "blue"
         if (input$step3) {
-          steps <- paste(steps, "3", sep = "")
           highcolor <- input$highcolor
           lowcolor <- input$lowcolor
-          if (!is.na(input$minhit)) {
-            minhit <- input$minhit
-          } else {
-            stop("Please enter the correct value for 'Minimum #metablites hits in KEGG map'.")
-          }
-        } else {
-          minhit <- 3
-          highcolor <- "red"
-          lowcolor <- "blue"
+          minhit <- required_number(input$minhit, "Minimum #metablites hits in KEGG map")
         }
 
-        if (input$summarize_replicates == "TRUE") {
-          summarize_replicates <- TRUE
-        } else {
-          summarize_replicates <- FALSE
-        }
-
-        if (!is.na(input$num_replicate2)) {
-          num_replicate2 <- input$num_replicate2
-        } else {
-          stop("Please enter the correct value for 'Number of technical replicates'.")
-        }
-
-        if (!is.na(input$rep_max_missing_thresh)) {
-          rep_max_missing_thresh <- input$rep_max_missing_thresh
-        } else {
-          stop("Please enter the correct value for 'Maximum missing value ratio'.")
-        }
-
-        if (!is.na(input$mass_error)) {
-          mass_error <- input$mass_error
-        } else {
-          stop("Please enter the correct value for 'Mass-to-charge tolerance'.")
-        }
-
-        if (!is.na(input$time_error)) {
-          time_error <- input$time_error
-        } else {
-          stop("Please enter the correct value for 'Retention time tolerance'.")
-        }
+        # settings of all steps
+        summarize_replicates <- as_flag(input$summarize_replicates)
+        num_replicate2 <- required_number(input$num_replicate2, "Number of technical replicates")
+        rep_max_missing_thresh <- required_number(input$rep_max_missing_thresh, "Maximum missing value ratio")
+        mass_error <- required_number(input$mass_error, "Mass-to-charge tolerance")
+        time_error <- required_number(input$time_error, "Retention time tolerance")
 
         quant(
           Xmat = featuretable_file(), Ymat = classlabel_file(), Wmat = ref_meta_file(), Zmat = foldchange_file(),
@@ -1464,8 +1001,7 @@ server <- function(input, output, session) {
 
         done3$count <- 1
         check3$count <- 0
-        setwd(session_outloc_quant())
-        zip(zipfile = paste(basename(session_outloc_quant()), "zip", sep = "."), files = ".")
+        zip_results(session_outloc_quant())
         print("Processing complete. Please click on download button to save the results.")
 
         start3 <- reactiveValues(count = 0)
@@ -1475,81 +1011,114 @@ server <- function(input, output, session) {
     }
   })
 
+  # Analysis finished: replace the notification
   observeEvent(req(done3$count == 1), {
     if (!is.null(id4)) {
       removeNotification(id4)
-      id4 <<- showNotification(paste("Processing complete. Click on download button to save the results. Output location: ", session_outloc_quant(), sep = ""), duration = NULL)
+      id4 <<- showNotification(
+        paste0(
+          "Processing complete. Click on download button to save the results. Output location: ",
+          session_outloc_quant()
+        ),
+        duration = NULL
+      )
     }
   })
 
-  output$downloadQdata <- downloadHandler(
-    filename <- function() {
-      paste(basename(session_outloc_quant()), "zip", sep = ".")
-    },
-    content <- function(file) {
-      fname1 <- paste(session_outloc_quant(), "/", basename(session_outloc_quant()), ".zip", sep = "")
-      file.copy(fname1, file)
-    },
-    contentType = "application/zip"
-  )
+  # Zip file with all results
+  output$downloadQdata <- download_zip(session_outloc_quant)
 
+  # Hidden output for the UI: TRUE = the results can be downloaded
   output$done <- reactive({
     done3$count == 1
   })
   outputOptions(output, "done", suspendWhenHidden = FALSE)
 
-  ##################################  Help Page #################################################
+  # ==== Help page ====
 
-  example_feat <- read.delim("example_data/feature_table_one_or_two_factor_analysis.txt", sep = "\t", header = TRUE, stringsAsFactors = FALSE, check.names = FALSE)
+  # ---- Example feature tables ----
 
-  example_feat <- example_feat[1:5, 1:7]
-  colnames(example_feat) <- c(colnames(example_feat)[1:6], "...")
-  output$example_feat <- renderTable(
-    {
-      example_feat
-    },
-    striped = TRUE
+  # with m/z and retention time
+  example_feat <- shorten_feature_table(read_example("feature_table_one_or_two_factor_analysis.txt"))
+  output$example_feat <- renderTable(example_feat, striped = TRUE)
+
+  # with names or IDs
+  example_feat2 <- shorten_feature_table(
+    read_example("feature_table_one_or_two_factor_analysis_withNamesorIDs.txt")
   )
+  output$example_feat2 <- renderTable(example_feat2, striped = TRUE)
 
-  example_feat2 <- read.delim("example_data/feature_table_one_or_two_factor_analysis_withNamesorIDs.txt", sep = "\t", header = TRUE, stringsAsFactors = FALSE, check.names = FALSE)
+  # ---- Example class label files ----
 
-  example_feat2 <- example_feat2[1:5, 1:7]
-  colnames(example_feat2) <- c(colnames(example_feat2)[1:6], "...")
-  output$example_feat2 <- renderTable(
-    {
-      example_feat2
-    },
-    striped = TRUE
+  # only 16 rows of each file are shown (8 rows of each group if there are groups)
+  example_multiclass_comparison <- read_example("classlabels_multiclass_comparison.txt")
+  example_multiclass_comparison <- first_rows_of_groups(
+    example_multiclass_comparison, example_multiclass_comparison$Factor1, "Group1", "Group2"
   )
+  example_multiclass_comparison_covariates <- read_example("classlabels_with_covariates.txt")
+  example_multiclass_comparison_covariates <- first_rows_of_groups(
+    example_multiclass_comparison_covariates, example_multiclass_comparison_covariates$Class,
+    "NonSmoker", "Smoker"
+  )
+  example_regression <- read_example("classlabels_regression.txt")[1:16, ]
+  example_two_way_anova <- read_example("classlabels_two_way_anova.txt")
+  example_two_way_anova <- first_rows_of_groups(
+    example_two_way_anova, example_two_way_anova$Factor1, "Group1", "Group2"
+  )
+  example_one_factor_repeatedmeasures <- read_example("classlabels_one_factor_repeatedmeasures.txt")[1:16, ]
+  example_two_factor_repeatedmeasures <- read_example("classlabels_two_factor_repeatedmeasures.txt")[1:16, ]
 
-  example_multiclass_comparison <- read.delim("example_data/classlabels_multiclass_comparison.txt", sep = "\t", header = TRUE, stringsAsFactors = FALSE, check.names = FALSE)
-  example_multiclass_comparison <- rbind(head(example_multiclass_comparison[example_multiclass_comparison$Factor1 == "Group1", ], 8), head(example_multiclass_comparison[example_multiclass_comparison$Factor1 == "Group2", ], 8))
-  example_multiclass_comparison_covariates <- read.delim("example_data/classlabels_with_covariates.txt", sep = "\t", header = TRUE, stringsAsFactors = FALSE, check.names = FALSE)
-  example_multiclass_comparison_covariates <- rbind(head(example_multiclass_comparison_covariates[example_multiclass_comparison_covariates$Class == "NonSmoker", ], 8), head(example_multiclass_comparison_covariates[example_multiclass_comparison_covariates$Class == "Smoker", ], 8))
-  example_regression <- read.delim("example_data/classlabels_regression.txt", sep = "\t", header = TRUE, stringsAsFactors = FALSE, check.names = FALSE)
-  example_regression <- example_regression[1:16, ]
-  example_two_way_anova <- read.delim("example_data/classlabels_two_way_anova.txt", sep = "\t", header = TRUE, stringsAsFactors = FALSE, check.names = FALSE)
-  example_two_way_anova <- rbind(head(example_two_way_anova[example_two_way_anova$Factor1 == "Group1", ], 8), head(example_two_way_anova[example_two_way_anova$Factor1 == "Group2", ], 8))
-  example_one_factor_repeatedmeasures <- read.delim("example_data/classlabels_one_factor_repeatedmeasures.txt", sep = "\t", header = TRUE, stringsAsFactors = FALSE, check.names = FALSE)
-  example_one_factor_repeatedmeasures <- example_one_factor_repeatedmeasures[1:16, ]
-  example_two_factor_repeatedmeasures <- read.delim("example_data/classlabels_two_factor_repeatedmeasures.txt", sep = "\t", header = TRUE, stringsAsFactors = FALSE, check.names = FALSE)
-  example_two_factor_repeatedmeasures <- example_two_factor_repeatedmeasures[1:16, ]
-
+  # Explanation of the class label file for the selected type of analysis
   output$example_classlabel_text <- renderUI({
-    txt <- switch(input$classlabel_option,
-      "multiclass comparison" = tags$p(style = "text-align:justify;font-size: 15px;", "To do multiclass comparison, the class labels file should include two columns. The first column is the the sample ID (or filename) which should correspond to the column name of each sample in feature table. The second column is the factor1 (or class1) which contains the group information."),
-      "multiclass comparison with covariates" = tags$p(style = "text-align:justify;font-size: 15px;", "To do multiclass comparison adjusted for some covariates, the class labels file should include sampleID, group information and covariates. The first column is the the sample ID (or filename) which should correspond to the column name of each sample in feature table. The second column is the class which contains the group information. The remaing columns should be covariates information."),
-      "regression" = tags$p(style = "text-align:justify;font-size: 15px;", "To do the regression analysis (adjusted for covariates), the class labels file should include at least two columns. The first column is the the sample ID (or filename) which should correspond to the column name of each sample in feature table. The second column is the response variable which should be numeric variable. If you want to adjust for some covariates, put the covariates information after the first 2 columns."),
-      "two-way anova" = tags$p(style = "text-align:justify;font-size: 15px;", "To do the two-way ANOVA analysis, the class labels file should include three columns. The first column is the the sample ID (or filename) which should correspond to the column name of each sample in feature table. The second column is the factor1 information and the third column is the factor2 information."),
-      "one factor repeatedmeasures" = tags$p(style = "text-align:justify;font-size: 15px;", "To do the one-way ANOVA analysis with repeated-measurement data, the class labels file should include three columns. The first column is the the sample ID (or filename) which should correspond to the column name of each sample in feature table. The second column is the subject ID and the third column is the factor1 which contains the group information."),
-      "two factor repeatedmeasures" = tags$p(style = "text-align:justify;font-size: 15px;", "To do the two-way ANOVA analysis with repeated-measurement data, the class labels file should include four columns. The first column is the the sample ID (or filename) which should correspond to the column name of each sample in feature table. The second column is the subject ID. The third and the fourth column are the factor1 and factor2 information.")
+    explanation <- function(...) {
+      tags$p(style = "text-align:justify;font-size: 15px;", paste0(...))
+    }
+    switch(input$classlabel_option,
+      "multiclass comparison" = explanation(
+        "To do multiclass comparison, the class labels file should include two columns. The first column",
+        " is the the sample ID (or filename) which should correspond to the column name of each sample ",
+        "in feature table. The second column is the factor1 (or class1) which contains the group ",
+        "information."
+      ),
+      "multiclass comparison with covariates" = explanation(
+        "To do multiclass comparison adjusted for some covariates, the class labels file should include ",
+        "sampleID, group information and covariates. The first column is the the sample ID (or filename)",
+        " which should correspond to the column name of each sample in feature table. The second column ",
+        "is the class which contains the group information. The remaing columns should be covariates ",
+        "information."
+      ),
+      "regression" = explanation(
+        "To do the regression analysis (adjusted for covariates), the class labels file should include ",
+        "at least two columns. The first column is the the sample ID (or filename) which should ",
+        "correspond to the column name of each sample in feature table. The second column is the ",
+        "response variable which should be numeric variable. If you want to adjust for some covariates, ",
+        "put the covariates information after the first 2 columns."
+      ),
+      "two-way anova" = explanation(
+        "To do the two-way ANOVA analysis, the class labels file should include three columns. The first",
+        " column is the the sample ID (or filename) which should correspond to the column name of each ",
+        "sample in feature table. The second column is the factor1 information and the third column is ",
+        "the factor2 information."
+      ),
+      "one factor repeatedmeasures" = explanation(
+        "To do the one-way ANOVA analysis with repeated-measurement data, the class labels file should ",
+        "include three columns. The first column is the the sample ID (or filename) which should ",
+        "correspond to the column name of each sample in feature table. The second column is the subject",
+        " ID and the third column is the factor1 which contains the group information."
+      ),
+      "two factor repeatedmeasures" = explanation(
+        "To do the two-way ANOVA analysis with repeated-measurement data, the class labels file should ",
+        "include four columns. The first column is the the sample ID (or filename) which should ",
+        "correspond to the column name of each sample in feature table. The second column is the subject",
+        " ID. The third and the fourth column are the factor1 and factor2 information."
+      )
     )
-    txt
   })
 
+  # Example of the class label file for the selected type of analysis
   output$example_classlabel_table <- renderTable(
     {
-      tb <- switch(input$classlabel_option,
+      switch(input$classlabel_option,
         "multiclass comparison" = example_multiclass_comparison,
         "multiclass comparison with covariates" = example_multiclass_comparison_covariates,
         "regression" = example_regression,
@@ -1557,12 +1126,7 @@ server <- function(input, output, session) {
         "one factor repeatedmeasures" = example_one_factor_repeatedmeasures,
         "two factor repeatedmeasures" = example_two_factor_repeatedmeasures
       )
-      tb
     },
     striped = TRUE
   )
-
-  #################### interactive plot start
-
-  #################### interactive plot end
 }

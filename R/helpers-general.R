@@ -7,6 +7,11 @@ is_missing <- function(x) {
   length(x) == 0 || (is.atomic(x) && length(x) == 1 && is.na(x))
 }
 
+# Factor whose levels are in the order in which they appear in x (factor() sorts them)
+factor_in_order <- function(x) {
+  factor(x, levels = unique(x))
+}
+
 # Record / restore the working directory, warning level and sink depth so that
 # the top-level functions leave the user's session as they found it.
 save_session <- function() {
@@ -82,7 +87,6 @@ check_method_packages <- function(featselmethod = NULL, analysismode = "classifi
     GeneNet = "GGM" %in% networktype,
     WGCNA = "TOM" %in% similarity.matrix || isTRUE(WGCNAmodules) || isTRUE(differential.network),
     corrplot = isTRUE(WGCNAmodules),
-    circlize = isTRUE(differential.network),
     mclust = isTRUE(globalclustering),
     ROSE = isTRUE(balance.classes)
   )
@@ -156,4 +160,20 @@ cap_correlations <- function(mat) {
 correlation_qvalues <- function(r, p) {
   res <- try(suppressWarnings(fdrtool(as.vector(r), statistic = "correlation", verbose = FALSE, plot = FALSE)), silent = TRUE)
   if (is(res, "try-error")) p.adjust(as.vector(p), method = "BH") else res$qval
+}
+
+# Value of the first rule whose condition is TRUE; replaces long if / else if chains.
+# Same notation as dplyr::case_when(), but for single conditions:
+#   case_when(x < 0 ~ "negative", x > 0 ~ "positive", .default = "zero")
+# Only the value that is returned is evaluated, so the values can also be color
+# vectors, plots or fitted models. Conditions are checked from top to bottom.
+case_when <- function(..., .default = NA) {
+  rules <- as.list(substitute(list(...)))[-1]
+  caller <- parent.frame()
+  for (rule in rules) {
+    if (eval(rule[[2]], caller)) {
+      return(eval(rule[[3]], caller))
+    }
+  }
+  .default
 }
