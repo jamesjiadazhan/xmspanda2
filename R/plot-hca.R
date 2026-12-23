@@ -375,8 +375,6 @@ get_hca_child <-
 
     col_vec2 <- topo.colors(255, alpha = alphacol)
 
-    mergeCutheight <- mergeCutHeight
-
     # ---- Similarity matrix, clustering and cutting of the trees ----
     if (input.type == "intensity") {
       if (similarity.matrix == "TOM") {
@@ -414,7 +412,9 @@ get_hca_child <-
 
         mycl_metabs <- cutreeDynamic(hr, distM = dissTOMCormat, deepSplit = deepsplit, minClusterSize = minclustsize, pamRespectsDendro = FALSE, pamStage = TRUE, verbose = 0)
 
-        # with "TOM", similar clusters are not merged
+        # merge similar clusters; keep the clusters if this is not possible
+        merged <- try(merge_close_clusters(t(data_m), mycl_metabs, mergeCutHeight), silent = TRUE)
+        if (!is(merged, "try-error")) mycl_metabs <- merged
 
         s2.metab <- silhouette(mycl_metabs, dmatrix = dissTOMCormat)
 
@@ -453,7 +453,8 @@ get_hca_child <-
 
         mycl_samples <- cutreeDynamic(hc, distM = dissTOMCormat, deepSplit = deepsplit, minClusterSize = minclustsize, pamRespectsDendro = FALSE, pamStage = FALSE, verbose = 0)
 
-        # with "TOM", similar clusters are not merged
+        merged <- try(merge_close_clusters(data_m, mycl_samples, mergeCutHeight), silent = TRUE)
+        if (!is(merged, "try-error")) mycl_samples <- merged
 
         s1.samp <- silhouette(mycl_samples, dmatrix = dissTOMCormat)
       } else {

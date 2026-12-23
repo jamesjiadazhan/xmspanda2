@@ -1,7 +1,7 @@
 Package: xmspanda2
 Type: Package
 Title: Biomarker Discovery, Network, and Exploratory Data Analysis
-Version: 2.0.0
+Version: 2.0.1
 Date: 2026-12-23
 Authors@R: c(
     person("Karan", "Uppal", role = "aut", comment = "Author of the original package xmsPANDA"),

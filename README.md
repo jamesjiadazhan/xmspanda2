@@ -87,6 +87,17 @@ The feature table has the columns `mz` and `time` (or `Name`), followed by one c
 
 Scripts for xmsPANDA work after replacing `library(xmsPANDA)` with `library(xmspanda2)`.
 
+## Changes
+
+### 2.0.1
+
+- **Fixed: clusters were not merged with `similarity.matrix = "TOM"`.** In version 2.0.0, `get_hca()` and `diffexp()` ignored `mergeCutHeight` with this option, so the clustering had too many small clusters. The bug was introduced in 2.0.0 when WGCNA was replaced; xmsPANDA does not have it. The default, `similarity.matrix = "correlation"`, and `diffexp.lite()` were not affected. If you used `"TOM"` with 2.0.0, please run the analysis again.
+- Clusters of two features with opposite patterns have no defined direction. With a high `mergeCutHeight` (for example 0.3) and `"TOM"`, they can be merged differently than by WGCNA, where the result also depends on the order of the features.
+
+### 2.0.0
+
+- First version of xmspanda2, see "Differences from xmsPANDA 1.3.2".
+
 ## Organization of the code
 
 The first part of the file names in [`R`](R) shows the topic:

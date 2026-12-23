@@ -63,3 +63,21 @@ test_that("p-values are drawn in plots, also at positions from summary()", {
   expect_equal(label$y, unname(as.numeric(top)))
   expect_equal(label$label, paste("p =", format.pval(expected, digits = 2)))
 })
+
+test_that("similar clusters are merged with similarity.matrix = \"TOM\"", {
+  skip_if_not_installed("WGCNA")
+  data(exh1n1)
+  n_clusters <- vapply(c(0.05, 0.3), function(height) {
+    folder <- tempfile()
+    dir.create(folder)
+    old <- setwd(folder)
+    on.exit(setwd(old))
+    capture.output(suppressMessages(suppressWarnings(get_hca(
+      X = exh1n1$Xmat[1:150, ], Y = exh1n1$Ymat, parentoutput_dir = folder,
+      similarity.matrix = "TOM", mergeCutHeight = height, newdevice = TRUE
+    ))))
+    file <- list.files(folder, "Clustering_based_sorted", recursive = TRUE, full.names = TRUE)
+    length(unique(read.table(file, sep = "\t", header = TRUE)[[1]]))
+  }, numeric(1))
+  expect_lt(n_clusters[2], n_clusters[1])
+})
