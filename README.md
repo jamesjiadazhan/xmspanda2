@@ -98,6 +98,7 @@ This version fixes the bugs that were still left from xmsPANDA 1.3.2. **Please r
 
 **Results that change**
 
+- **Mixed models with a numeric outcome** (`featselmethod = "lmregrepeat"`): if the model failed for at least one feature, all p-values were wrong (a few numbers were repeated for all features). Now the features without a result are left out, and their number is written to the log file. This happens mostly with random slopes (`lme.modeltype = "lme.RIRS"`), not with the default `"lme.RI"`.
 - **SVM-RFE** (`featselmethod = "rfesvm"`): the rank of the features (`diffexp_rank`) was not the rank of the method. This changes the order of the features in the results and plots. The feature weights are now in the result table.
 - **MARS** (`featselmethod = "MARS"`): the model with the largest cross-validation error (GCV) was used. Now it is the model with the smallest error.
 - **Missing values**: `"randomforest"` and `"QRILC"` did not replace missing values in data without replicates, and `"featuremean"` was ignored in some cases.

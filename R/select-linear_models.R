@@ -125,7 +125,7 @@ diffexplmregrepeat <-
     }
 
     if (is(res, "try-error")) {
-      return(NA)
+      return(c("p-value" = NA, "Value" = NA, "Std.Error" = NA, "t-value" = NA))
     } else {
       # row 2 = Factor1 (row 1 is the intercept)
       s1 <- summary(res)

@@ -1357,7 +1357,19 @@ diffexp.child <-
           )
           res2 <- as.data.frame(t(res1))
           colnames(res2) <- c("pvalue", "coefficient", "std.error", "t.value")
-          pvalues <- unlist(res2$pvalue)
+
+          # leave out the features without a result because the model did not converge
+          failed <- which(is.na(res2$pvalue))
+          if (length(failed) == nrow(res2)) {
+            stop("The mixed model could not be fitted for any feature. Please try another lme.modeltype, e.g. \"lme.RI\".")
+          }
+          if (length(failed) > 0) {
+            print(paste0("Features left out because the mixed model could not be fitted: ", length(failed)))
+            data_m_fc_withfeats <- data_m_fc_withfeats[-failed, ]
+            data_m_fc <- data_m_fc[-failed, ]
+            res2 <- res2[-failed, ]
+          }
+          pvalues <- res2$pvalue
           fdr_adjust_pvalue <- adjust_pvalues(pvalues, fdrmethod)
           pvalues <- as.data.frame(pvalues)
           final.pvalues <- pvalues

@@ -485,3 +485,22 @@ test_that("the selected features are the significant ones if the table is not so
   out <- run_diffexp(X[30:1, ], Y, "lmreg", analysismode = "regression", pvalue.thresh = 1e-6, fdrthresh = 1e-6)
   expect_equal(round(read_result(out, "results_selectedfeatures.txt")$mz), round(X$mz[4]))
 })
+
+test_that("mixed models with a numeric outcome: failed features do not change the other p-values", {
+  set.seed(11)
+  X <- random_features(12, 24)
+  outcome <- rnorm(24)
+  # no variation: the model with random slopes cannot be fitted
+  X[2, -(1:2)] <- 20
+  subject <- rep(paste0("P", 1:8), each = 3)
+  # the outcome is associated with feature 5; level and slope differ between the subjects
+  X[5, -(1:2)] <- 20 + rep(rnorm(8), each = 3) + rep(rnorm(8, mean = 4), each = 3) * outcome + rnorm(24, sd = 0.5)
+  Y <- data.frame(SampleID = names(X)[-(1:2)], Subject = subject, Response = outcome)
+  out <- run_diffexp(X, Y, "lmregrepeat", analysismode = "regression", pairedanalysis = TRUE, lme.modeltype = "lme.RIRS")
+  res <- read_result(out, "lmregrepeatresults_allfeatures.txt")
+  expect_gt(length(unique(res$pvalues)), 5)
+  expect_equal(round(res$mz[which.min(res$pvalues)]), 105)
+  expected <- diffexplmregrepeat(data.frame(Response = as.numeric(X[5, -(1:2)]), Factor1 = outcome), subject)
+  expect_equal(min(res$pvalues), unname(expected[1]), tolerance = 0.01)
+  expect_length(diffexplmregrepeat(data.frame(Response = rep(20, 24), Factor1 = outcome), subject), 4)
+})
