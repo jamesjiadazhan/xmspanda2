@@ -24,6 +24,8 @@ xmspanda2 is a modernized version of [xmsPANDA](https://github.com/kuppal2/xmsPA
 | **Packages to install**, including indirect ones | 224 | **29**; packages for special methods are optional |
 | **Code** | 24,400 lines | **13,600 lines (44% less)**, organized by topic, with comments and tests |
 
+**[See the results side by side](comparison/README.md):** the same example analyses with xmsPANDA 1.3.2 and with xmspanda2.
+
 If you used xmsPANDA before, see [Changes](#changes) for the analyses that should be run again.
 
 Measured on an Apple silicon Mac with R 4.3.2 and the example data `exh1n1`. The times are averages of two runs. xmsPANDA was version 1.3.3, a copy of 1.3.2 that was adapted to run in current versions of R; the lines of code are those of 1.3.2.
