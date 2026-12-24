@@ -245,8 +245,8 @@ get_fcs_child <-
         pval_agg.stat <- random_above(2)
         pval_stdmaxmean <- random_above(4)
 
-        # one-sided p-value of the normal distribution for the standardized MaxMean score (column 8)
-        pval_zscore <- round(pnorm(abs(as.numeric(as.character(cur_sid_orig[8]))), lower.tail = FALSE), 3)
+        # one-sided p-value of the normal distribution for the standardized mean of the set
+        pval_zscore <- round(pnorm(abs(as.numeric(as.character(cur_sid_orig$Z.score))), lower.tail = FALSE), 3)
 
         # combine both p-values with Fisher's method
         chisq_stat <- (-2) * sum(c(log(pval_zscore), log(pval_stdmaxmean)))

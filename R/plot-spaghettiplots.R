@@ -180,7 +180,7 @@ get_spaghettiplots <-
           }
           feat_vec <- c(feat_vec, cvec)
           class_vec <- c(class_vec, rep(class_labels_levels[c], length(groupwiseindex[[c]])))
-          id_vec <- c(id_vec, names(goodfeats[m, c(groupwiseindex[[c]])]))
+          id_vec <- c(id_vec, colnames(goodfeats)[groupwiseindex[[c]]])
         }
 
         # table for the plot: one row per sample
@@ -269,7 +269,7 @@ get_spaghettiplots <-
     }
 
     if (newdevice == TRUE) {
-      try(dev.off(boxplots_fname), silent = TRUE)
+      try(dev.off(), silent = TRUE)
     }
 
     par(mfrow = c(1, 1))

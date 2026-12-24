@@ -50,6 +50,8 @@ nefs <-
 
     # ---- Training and test set ----
     Xtrain <- X
+    # columns of X that are used (all features, or the features that are also in the test set)
+    train_columns <- seq_len(ncol(X))
     Ytrain_mat <- Y
     Ytest_mat <- NA
 
@@ -75,6 +77,9 @@ nefs <-
         sets <- match_test_set(Xtrain, features$mzrt, Xtest, Ytest, mz.thresh, time.thresh)
         Xtrain <- sets$Xtrain
         Xtest <- sets$Xtest
+        train_columns <- sets$train_columns
+        features$mzrt <- if (has_names) features$mzrt[train_columns] else features$mzrt[train_columns, ]
+        features$mzrt_id <- features$mzrt_id[train_columns]
       } else {
         print("Using the training set as the test set")
         Xtest <- Xtrain
@@ -97,11 +102,16 @@ nefs <-
     )
 
     # ---- Select the features ----
-    if (is_missing(good_feats_index)) {
+    stability_matrix_1 <- NULL
+    feat_sel_matrix <- NULL
+    if (!is_missing(good_feats_index)) {
+      # selected by the user: column numbers of the features that are left
+      good_feats_index <- which(train_columns %in% good_feats_index)
+    } else {
       if (!is_missing(feat.sel.methods)) {
         selection <- select_stable_features(
           X = X, Y = Y, methods = feat.sel.methods, learningsets = fiveCV10iter,
-          mzrt = features$mzrt, mzrt_id = features$mzrt_id, has_names = has_names,
+          mzrt = features$mzrt, mzrt_id = features$mzrt_id,
           num.var.sel = num.var.sel, kfold = kfold,
           pvalue.thresh = pvalue.thresh, fdrmethod = fdrmethod, fdrthresh = fdrthresh, seedvalue = seedvalue,
           prop.select.thresh = prop.select.thresh,
@@ -110,7 +120,10 @@ nefs <-
         feat_sel_matrix <- selection$selected
         stability_matrix_1 <- selection$stability
       } else {
-        feat_sel_matrix <- matrix(nrow = dim(Xtrain)[1], ncol = length(feat.sel.methods), 1)
+        # no method: keep all features
+        feat.sel.methods <- "all_features"
+        feat_sel_matrix <- matrix(nrow = ncol(Xtrain), ncol = 1, 1)
+        stability_matrix_1 <- cbind(features$mzrt, 1)
       }
 
       # number of methods that selected each feature
@@ -126,9 +139,6 @@ nefs <-
 
       # features that were selected by enough methods
       good_feats_index <- which(feat_sel_matrix >= num.methods.sel)
-    } else {
-      # the features were selected by the user
-      pdf("Results.pdf")
     }
     if (is_missing(Xtest)) {
       Ytest_mat <- NA
@@ -145,7 +155,7 @@ nefs <-
       }
 
       return(list(
-        "selected.features.index" = good_feats_index, "train.select" = X, "test.select" = Xtest,
+        "selected.features.index" = train_columns[good_feats_index], "train.select" = X, "test.select" = Xtest,
         "stability_matrix" = stability_matrix_1, "feat.sel.matrix" = feat_sel_matrix,
         train.class = Ytrain_mat, test.class = Ytest_mat
       ))

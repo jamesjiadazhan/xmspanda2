@@ -20,6 +20,9 @@ outlier_detect <-
   function(data_matrix, ncomp = 2, pthresh = 0.005, outlier.method = c("pcout", "sumtukey", "pcatukey", "MDchisq"),
            column.rm.index = NA, iqr.multiplier = 1.5) {
     outlier.method <- outlier.method[1]
+    if (!(outlier.method %in% c("pcout", "sumtukey", "pcatukey", "MDchisq"))) {
+      stop("Invalid outlier.method: ", outlier.method, ". Please use pcout, sumtukey, pcatukey or MDchisq.")
+    }
 
     if (!is_missing(column.rm.index)) {
       data_matrix <- data_matrix[, -c(column.rm.index)]

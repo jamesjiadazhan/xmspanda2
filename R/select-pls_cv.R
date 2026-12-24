@@ -42,17 +42,11 @@ plsda_cv <-
       # accuracy for all samples
       totacc <- length(which(predfit == testclass)) / length(testclass)
 
-      # accuracy (and AUC) for each predicted class
+      # accuracy for each predicted class
       beracc <- {}
-      auc_acc <- {}
       for (c in 1:dim(svm_table)[1]) {
         testclass_ind <- which(testclass == class_names[c])
         beracc <- c(beracc, length(which(predfit[testclass_ind] == testclass[testclass_ind])) / length(testclass_ind))
-
-        if (errortype == "AUC") {
-          pred_acc_orig <- multiclass_auc(testclass, as.numeric(predfit), levels = levels(as.factor(y)))
-          auc_acc <- c(auc_acc, pred_acc_orig)
-        }
       }
 
       # balanced accuracy
@@ -60,7 +54,7 @@ plsda_cv <-
 
       plsda_error[i] <- 100 * case_when(
         errortype == "CV" ~ totacc,
-        errortype == "AUC" ~ auc_acc,
+        errortype == "AUC" ~ multiclass_auc(testclass, as.numeric(predfit), levels = levels(as.factor(y))),
         .default = beracc
       )
     }

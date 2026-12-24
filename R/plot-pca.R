@@ -74,11 +74,10 @@ get_pca <-
     setwd(outloc)
 
     # colors of the samples (col) and of the classes (col_per_group)
-    l1 <- gsub(x = class_labels_levels, pattern = "Class", replacement = "")
     col <- rep(col_vec[1:length(t1)], t1)
     col_per_group <- {}
-    for (p1 in 1:length(l1)) {
-      col[which(samplelabels == l1[p1])] <- col_vec[p1]
+    for (p1 in 1:length(class_labels_levels)) {
+      col[which(samplelabels == class_labels_levels[p1])] <- col_vec[p1]
       col_per_group <- c(col_per_group, col_vec[p1])
     }
 
@@ -102,8 +101,8 @@ get_pca <-
         pair_pvalue(2, 3)
 
         if (is_missing(paireddesign)) {
-          # one-way ANOVA for each of the first five components
-          pc_pval_single <- lapply(1:min(5, ncol(scores_res)), function(pcn1) {
+          # one-way ANOVA for each of the first five components, or all components in the plots
+          pc_pval_single <- lapply(1:min(max(5, ncomp_plot), ncol(scores_res)), function(pcn1) {
             anova(lm(scores_res[, pcn1] ~ samplelabels))[[5]][1]
           })
         } else {
@@ -158,10 +157,10 @@ get_pca <-
 
     # ---- Scores of every sample, one plot per component ----
 
-    # long table of the scores (at most five components)
+    # long table of the scores (all components in the plots, at least five if available)
     Class <- samplelabels
     if (ncol(result$x) > 5) {
-      melted <- cbind(Class, melt_matrix(result$x[, 1:5]))
+      melted <- cbind(Class, melt_matrix(result$x[, 1:max(5, min(ncomp_plot, ncol(result$x)))]))
     } else {
       melted <- cbind(Class, melt_matrix(result$x))
     }

@@ -99,7 +99,8 @@ summarize_folds <- function(svm_acc, conflevel) {
 # svm_acc: accuracy in every fold; cv_label: text that describes the cross-validation.
 # Prints the results and returns them as a list.
 evaluate_classifier <- function(svm_acc, cv_label, x, y, testfeaturetable, testclasslabels, kernelname, errortype,
-                                conflevel, classifier, num_samp, svm.cost, svm.gamma) {
+                                conflevel, classifier, num_samp, svm.cost, svm.gamma, svm.type, opt_comp = NA,
+                                plotroc = TRUE) {
   # ---- Cross-validation ----
   avg_acc <- round(mean(svm_acc, na.rm = TRUE), 2)
   error <- accuracy_error(svm_acc, conflevel)
@@ -115,7 +116,8 @@ evaluate_classifier <- function(svm_acc, cv_label, x, y, testfeaturetable, testc
   y <- y[, 1]
   train_res <- get_classification.accuracy.child(
     temptrain = x, tempclass = y, kernelname = kernelname, errortype = errortype, classifier = classifier,
-    num_samp = num_samp, temptest = x, testclass = y, svm.cost = svm.cost, svm.gamma = svm.gamma
+    num_samp = num_samp, temptest = x, testclass = y, plotroc = plotroc,
+    svm.cost = svm.cost, svm.gamma = svm.gamma, svm.type = svm.type, opt_comp = opt_comp
   )
   print(paste0(
     "Training set ", errortype, " ", classifier, " classification accuracy (%):",
@@ -130,8 +132,8 @@ evaluate_classifier <- function(svm_acc, cv_label, x, y, testfeaturetable, testc
     testfeaturetable <- as.data.frame(testfeaturetable)
     test_res <- get_classification.accuracy.child(
       temptrain = x, tempclass = y, kernelname = kernelname, errortype = errortype, classifier = classifier,
-      num_samp = num_samp, temptest = testfeaturetable, testclass = testclasslabels, plotroc = TRUE,
-      svm.cost = svm.cost, svm.gamma = svm.gamma
+      num_samp = num_samp, temptest = testfeaturetable, testclass = testclasslabels, plotroc = plotroc,
+      svm.cost = svm.cost, svm.gamma = svm.gamma, svm.type = svm.type, opt_comp = opt_comp
     )
     test_acc <- round(test_res$classification_acc, 2)
     test_confusion_matrix <- test_res$confusion_matrix
@@ -197,7 +199,6 @@ get_classification.accuracy <-
     # ---- Cross-validation ----
     # group: samples of the training sets, one row per training set. match_class_dist = TRUE: same
     # proportions of the classes as in all samples.
-    ind <- fold_limits(num_samp, v)
     set.seed(seednum)
     seednum <- sample(1:1000, size = num.iter.cv)
     set.seed(seednum)
@@ -208,15 +209,11 @@ get_classification.accuracy <-
 
     svm_acc <- lapply(1:nrow(group), function(i) {
       # g: samples that are left out of the training set
-      if (match_class_dist == TRUE) {
-        g <- seq(1, length(y[, 1]))[-group[i, ]]
-      } else {
-        g <- group[(ind[i] + 1):ind[i + 1]]
-      }
+      g <- seq_len(num_samp)[-group[i, ]]
       cv_res <- get_classification.accuracy.child(
         temptrain = x[-g, ], tempclass = y[-g, ], kernelname = kernelname, errortype = errortype,
         classifier = classifier, num_samp = num_samp, temptest = x[g, ], testclass = y[g, ],
-        numfolds = v, plotroc = FALSE, rocfeatlist = NA,
+        numfolds = v, plotroc = FALSE, rocfeatlist = NA, opt_comp = opt_comp,
         svm.cost = svm.cost, svm.gamma = svm.gamma, svm.type = svm.type, confint.auc = FALSE
       )
       return(cv_res$classification_acc)
@@ -227,7 +224,8 @@ get_classification.accuracy <-
       svm_acc = unlist(svm_acc), cv_label = paste0(kfold, "-fold CV (repeated ", num.iter.cv, " times)"),
       x = x, y = y, testfeaturetable = testfeaturetable, testclasslabels = testclasslabels,
       kernelname = kernelname, errortype = errortype, conflevel = conflevel, classifier = classifier,
-      num_samp = num_samp, svm.cost = svm.cost, svm.gamma = svm.gamma
+      num_samp = num_samp, svm.cost = svm.cost, svm.gamma = svm.gamma, svm.type = svm.type,
+      opt_comp = opt_comp, plotroc = plotroc
     )
   }
 
@@ -303,7 +301,7 @@ get_classification.accuracy.child <-
       } else {
         mod_cv <- fit_plsda(X = temptrain, Y = (tempclass), ncomp = opt_comp)
         set.seed(2543)
-        predfit <- predict(mod_cv, temptest, ncomp = 1)
+        predfit <- predict(mod_cv, temptest, ncomp = opt_comp)
       }
       predfit <- as.numeric(as.character(predfit))
     } else if (classifier %in% "plr") {
@@ -343,7 +341,7 @@ get_classification.accuracy.child <-
 
         mod.lab <- paste0(" performance, AUC: ", auc_val)
         if (length(conf.auc_acc) > 0) {
-          mod.lab <- paste0(mod.lab, "\n", "95% CI:", round(conf.auc_acc[[1]]), "-", round(conf.auc_acc[[2]]))
+          mod.lab <- paste0(mod.lab, "\n", "95% CI:", round(conf.auc_acc[[1]], 2), "-", round(conf.auc_acc[[3]], 2))
         }
         plot(roc_res,
           type = "s", col = "black", lty = 2, main = c(classifier, mod.lab),
@@ -386,12 +384,7 @@ get_classification.accuracy_vold <-
       testfeaturetable <- samples_in_rows(testfeaturetable, column.rm.index)
       colnames(testfeaturetable) <- mz_time
       if (!is_missing(testclasslabels)) {
-        # a vector stays a data frame, otherwise take the column with the classes
-        if (is.vector(testclasslabels)) {
-          testclasslabels <- as.data.frame(testclasslabels)
-        } else {
-          testclasslabels <- class_label_column(testclasslabels)[, 1]
-        }
+        testclasslabels <- class_label_column(testclasslabels)[, 1]
       }
     }
     colnames(x) <- mz_time
@@ -420,7 +413,7 @@ get_classification.accuracy_vold <-
       cv_res <- get_classification.accuracy.child(
         temptrain = x[-g, ], tempclass = y[-g, ], kernelname = kernelname, errortype = errortype,
         classifier = classifier, num_samp = num_samp, temptest = x[g, ], testclass = y[g, ],
-        numfolds = v, plotroc = FALSE, rocfeatlist = NA,
+        numfolds = v, plotroc = FALSE, rocfeatlist = NA, opt_comp = opt_comp,
         svm.cost = svm.cost, svm.gamma = svm.gamma, svm.type = svm.type
       )
       return(cv_res$classification_acc)
@@ -431,7 +424,8 @@ get_classification.accuracy_vold <-
       svm_acc = unlist(svm_acc), cv_label = paste0(kfold, "-fold CV"),
       x = x, y = y, testfeaturetable = testfeaturetable, testclasslabels = testclasslabels,
       kernelname = kernelname, errortype = errortype, conflevel = conflevel, classifier = classifier,
-      num_samp = num_samp, svm.cost = svm.cost, svm.gamma = svm.gamma
+      num_samp = num_samp, svm.cost = svm.cost, svm.gamma = svm.gamma, svm.type = svm.type,
+      opt_comp = opt_comp, plotroc = plotroc
     )
   }
 

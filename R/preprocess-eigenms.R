@@ -191,7 +191,7 @@ eig_norm2 <-
     numsamp <- dim(pres)[2]
 
     # the significant trends (samples in rows)
-    V0 <- my.svd$v[, 1:h.c, drop = F]
+    V0 <- my.svd$v[, seq_len(h.c), drop = FALSE]
 
     # ---- Remove the trends from each feature ----
     if (n.u.treatment == 1) {

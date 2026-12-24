@@ -49,10 +49,8 @@ journal_palette <- function(n) {
   if (n <= 28) {
     return(if (n < 8) journal_colors else journal_colors_many)
   }
-  # NOTE: sample() gets the colors instead of their positions, so with more than 28
-  # groups this returns NA (no color). Kept as in the original package.
-  colors <- colorRampPalette(journal_colors)(n)
-  colors[sample(colors)]
+  # more groups than colors: interpolate
+  colorRampPalette(journal_colors_many)(n)
 }
 
 # Colors of the groups in a plot. `option` is the name of a palette ("default", "topo",

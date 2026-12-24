@@ -44,15 +44,16 @@ get_kegg_compounds <-
       database == "disease" ~ "ds:",
       .default = NA
     )
-    if (!is.na(id_prefix)) {
-      # only the pathways are specific for a species
-      if (database == "pathway") {
-        path_list <- KEGGREST::keggList(kegg_species_code, database = database)
-      } else {
-        path_list <- KEGGREST::keggList(database = database)
-      }
-      kegg_pathway_ids <- gsub(names(path_list), pattern = id_prefix, replacement = "")
+    if (is.na(id_prefix)) {
+      stop("Invalid database: ", database, ". Please use pathway, module, reaction, disease or brite.")
     }
+    # only the pathways are specific for a species
+    if (database == "pathway") {
+      path_list <- KEGGREST::keggList("pathway", kegg_species_code)
+    } else {
+      path_list <- KEGGREST::keggList(database)
+    }
+    kegg_pathway_ids <- gsub(names(path_list), pattern = id_prefix, replacement = "")
 
     path_name_id_mapping <- cbind(kegg_pathway_ids, path_list)
     path_name_id_mapping <- as.data.frame(path_name_id_mapping)
@@ -94,7 +95,9 @@ get_kegg_compounds <-
       Sys.sleep(0.5)
       k1 <- KEGGREST::keggGet(dbentries = as.character(unique_keggIDs[p]))
 
-      res <- c(as.character(unique_keggIDs[p]), k1[[1]]$EXACT_MASS, k1[[1]]$FORMULA)
+      # NA if the entry has no mass or formula
+      value_or_na <- function(x) if (length(x) > 0) x[1] else NA
+      res <- c(as.character(unique_keggIDs[p]), value_or_na(k1[[1]]$EXACT_MASS), value_or_na(k1[[1]]$FORMULA))
       Sys.sleep(0.5)
       return(res)
     }, unique_keggIDs = unique_keggIDs)
@@ -104,7 +107,7 @@ get_kegg_compounds <-
 
     kegg_comp_mat <- as.data.frame(kegg_comp_mat)
     colnames(kegg_comp_mat) <- c("XID", "ExactMass", "Formula")
-    path_comp_mat <- merge(path_comp_mat, kegg_comp_mat, by = "KEGGID")
+    path_comp_mat <- merge(path_comp_mat, kegg_comp_mat, by.x = "KEGGID", by.y = "XID")
 
     colnames(path_comp_mat) <- c("XID", "SetID", "Name", "ExactMass", "Formula")
 
@@ -207,7 +210,7 @@ draw_keggmap <-
         # fold changes with the KEGG IDs as names
         cpd.data <- as.numeric(unlist(strsplit(as.character(mapdata[i, "foldchange"]), "/")))
         names(cpd.data) <- unlist(strsplit(as.character(mapdata[i, "keggid"]), "/"))
-        cpd.data <- cpd.data[!duplicated(cpd.data)]
+        cpd.data <- cpd.data[!duplicated(names(cpd.data))]
         if (!(length(cpd.data) < minhit)) {
           log.cpd.data <- log(cpd.data, base = foldchange.thresh)
           pathwayid <- gsub("map", "", as.character(mapdata[i, "mapID"]))

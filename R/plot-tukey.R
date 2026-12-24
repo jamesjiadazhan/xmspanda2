@@ -22,7 +22,7 @@ plot_tukey_factor <- function(tukey, y_label, cex.plots, legend_size) {
   })
   tmp1$categories <- factor_in_order(tmp1$categories)
 
-  ggplot(tmp1, aes(y = means, x = categories, colour = factor(padjbool), show.legend = FALSE)) +
+  ggplot(tmp1, aes(y = means, x = categories, colour = factor(padjbool))) +
     geom_point() +
     geom_errorbar(aes(ymin = ci.low, ymax = ci.up), width = 0.1) +
     coord_flip() +
@@ -48,7 +48,10 @@ plot_tukey_factor <- function(tukey, y_label, cex.plots, legend_size) {
       strip.background = element_rect(colour = "#f0f0f0", fill = "#f0f0f0"),
       strip.text = element_text(face = "bold")
     ) +
-    scale_color_manual(values = c("blue", "red"), labels = c("padj>=0.05", "padj<0.05"))
+    # the colors belong to the values, also if all or none of the comparisons are significant
+    scale_color_manual(
+      values = c("0" = "blue", "1" = "red"), breaks = c("0", "1"), labels = c("padj>=0.05", "padj<0.05")
+    )
 }
 
 # Tukey tests of a two-way ANOVA: one plot for factor 1, factor 2 and their interaction, and the legend

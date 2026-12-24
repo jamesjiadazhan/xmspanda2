@@ -9,14 +9,14 @@ ui <- fluidPage(
   tags$head(
     tags$meta(charset = "utf-8"),
     tags$meta(name = "description", content = "Free Web tutorials"),
-    tags$title("xmspanda2 - 2.1.0 (Lite)"),
+    tags$title("xmspanda2 - 2.2.0 (Lite)"),
     tags$link(rel = "stylesheet", type = "text/css", href = "mystyle.css")
   ),
   column(
     12,
     tags$div(
       id = "form",
-      h3(tags$img(style = "float:left;margin-right:15px;", src = "images/xmsPANDA_log.png", height = "80px", width = "80px"), "xmspanda2 Lite (2.1.0) - R package for biomarker discovery,
+      h3(tags$img(style = "float:left;margin-right:15px;", src = "images/xmsPANDA_log.png", height = "80px", width = "80px"), "xmspanda2 Lite (2.2.0) - R package for biomarker discovery,
              supervised and unsupervised learning, and network analysis")
     ),
     tabsetPanel(

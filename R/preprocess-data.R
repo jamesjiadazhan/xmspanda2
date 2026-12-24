@@ -30,19 +30,10 @@ nonempty_levels <- function(x) {
 
 # Replace the missing values (NA) of data_m (features in rows, samples in columns).
 # method: value of summary.na.replacement; other values than the ones below keep the missing values.
-# summarized: value of summarize.replicates; "featuremean" is only available if it is TRUE.
+# summarized: value of summarize.replicates.
 replace_missing_values <- function(data_m, method, summarized) {
   if (method == "knn" && summarized == TRUE) {
     data_m <- apply(data_m, 2, as.numeric)
-  }
-
-  # random forest and QRILC: the imputed values are not used here, the missing values are kept.
-  # The calls are still needed because they change the state of the random number generator.
-  # (Both methods are applied by getSumreplicates() if there are replicates.)
-  if (method == "randomforest") {
-    RFimpute(t(data_m))
-  } else if (method == "QRILC") {
-    QRILCimpute(data_m)
   }
 
   case_when(
@@ -50,10 +41,11 @@ replace_missing_values <- function(data_m, method, summarized) {
     method == "halfsamplemin" ~ apply(data_m, 2, fill_half_minimum),
     method == "halfdatamin" ~ replace(data_m, which(is.na(data_m)), min(data_m, na.rm = TRUE) * 0.5),
     method == "halffeaturemin" ~ t(apply(data_m, 1, fill_half_minimum)),
-    method == "bpca" ~
-      t(pcaMethods::completeObs(pcaMethods::pca(t(data_m), method = "bpca", nPcs = 3, scale = "uv"))),
+    method == "bpca" ~ impute_bpca(data_m),
+    method == "randomforest" ~ impute_random_forest(data_m),
+    method == "QRILC" ~ impute_qrilc(data_m),
     method == "knn" ~ impute_knn(data.matrix(data_m)),
-    method == "featuremean" && summarized == TRUE ~ t(apply(data_m, 1, fill_mean)),
+    method == "featuremean" ~ t(apply(data_m, 1, fill_mean)),
     .default = data_m
   )
 }
@@ -211,8 +203,6 @@ data_preprocess <-
     if (!is_missing(missing.val)) {
       data_matrix <- replace(as.matrix(data_matrix), which(data_matrix == missing.val), NA)
     }
-
-    dir.create(parentoutput_dir, showWarnings = FALSE)
 
     # intensities without mz and time
     data_m <- as.matrix(data_matrix[, -c(1:2)])

@@ -154,12 +154,14 @@ get_survplot_adjustedcurve <-
       plot[[length(plot) + 1]] <- group_table(events = TRUE)
     }
 
-    # relative heights: the tables get more space if there are more than two groups
-    extra_groups <- length(levels(curve$variable)) - 2
+    # Relative heights: the tables get more space if there are more than two groups; the curves always
+    # get at least half of the space that they have with two groups
+    extra_groups <- max(0, length(levels(curve$variable)) - 2)
+    table_height <- 0.15 + extra_groups * 0.3
     heights <- case_when(
       length(plot) == 1 ~ 1,
-      length(plot) == 2 ~ c(0.85 - extra_groups * 0.3, 0.15 + extra_groups * 0.3),
-      .default = c(0.7 - extra_groups * 0.6, 0.15 + extra_groups * 0.3, 0.15 + extra_groups * 0.3)
+      length(plot) == 2 ~ c(max(0.85 - extra_groups * 0.3, 0.425), table_height),
+      .default = c(max(0.7 - extra_groups * 0.6, 0.35), table_height, table_height)
     )
     p <- arrange_plots(plotlist = plot, nrow = length(plot), heights = heights)
     return(p)

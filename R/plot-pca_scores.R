@@ -262,8 +262,6 @@ get_pcascoredistplots_child <-
 
           if (pairedanalysis == TRUE || timeseries.lineplots == TRUE) {
             # lines over time, with one color (and line type) per group
-            shape_vec1 <- as.numeric(as.character(shape_vec1))
-
             if (pairedanalysis == TRUE || is_missing(lineplot.lty.option)) {
               mapping <- aes(x = as.factor(x), y = PCscore, color = as.factor(Class), linetype = Class)
             } else {
@@ -298,8 +296,7 @@ get_pcascoredistplots_child <-
               colour = guide_legend(override.aes = list(shape = unique(shape_vec1)))
             )
 
-          # NOTE: 11**cex.plots is a power (elsewhere it is 11 * cex.plots). Kept as in the original package.
-          print(add_plot_title(plot_res, mzname, cex.plots, x_size = 11**cex.plots))
+          print(add_plot_title(plot_res, mzname, cex.plots))
         })
       } else {
         # ---- Mean scores: one factor ----
@@ -359,17 +356,12 @@ get_pcascoredistplots_child <-
               guides(fill = guide_legend(title = NULL))
           } else if (length(unique(class_col_vec)) == 1) {
             # all groups have the same color
-            # NOTE: the closing bracket of ggplot() is in the wrong place (after the last layer), which
-            # is probably an error for ggplot2. Kept as in the original package.
-            plot_res <- suppressWarnings(ggplot(df.summary, aes(x = as.factor(Class), y = PCscore)
-            + geom_point(size = pca.cex.val) +
-              geom_errorbar(aes(ymin = ymin, ymax = ymax), linewidth = 1, width = 0.1) +
+            plot_res <- ggplot(df.summary, aes(x = as.factor(Class), y = PCscore)) +
+              geom_point(size = pca.cex.val, color = class_col_vec[1]) +
+              geom_errorbar(aes(ymin = ymin, ymax = ymax), linewidth = 1, width = 0.1, color = class_col_vec[1]) +
               xlab("") +
               theme_axis_lines(cex.plots) +
-              scale_y_continuous(breaks = pretty_axis_breaks(10))))
-            plot_res <- plot_res +
-              scale_color_manual(values = class_col_vec) +
-              theme(legend.title = element_blank())
+              scale_y_continuous(breaks = pretty_axis_breaks(10))
           } else {
             # one color per group
             plot_res <- suppressWarnings(ggplot(

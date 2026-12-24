@@ -68,7 +68,6 @@ generate_distribution_concentration <-
         }
         point_colors <- c("black" = "black", "red" = "red")
         point_labels <- c("Sample", "QSTD")
-        axis_name <- "concentration"
 
         if (!any(is.na(targetID))) {
           if (!any(as.character(seq[, 2]) %in% targetID)) {
@@ -92,9 +91,6 @@ generate_distribution_concentration <-
             point_colors <- c("black", "red", col)
             names(point_colors) <- point_colors
             point_labels <- c("Sample", "QSTD", as.character(plotdata_target$SampleID))
-          } else {
-            # no selected sample has a value for this target: only the axis title is different
-            axis_name <- "intensity"
           }
         }
 
@@ -102,7 +98,7 @@ generate_distribution_concentration <-
           plotdata_study, plotdata,
           subtitle = feature_subtitle(targeted_table, ii),
           title = as.character(targeted_table[ii, "Chemical_name"]),
-          axis_name = axis_name, colors = point_colors, labels = point_labels
+          axis_name = "concentration", colors = point_colors, labels = point_labels
         )
       }
     }
@@ -116,14 +112,13 @@ generate_distribution_concentration <-
         Group <- rep(1, nrow(seq))
         seq <- cbind(seq, Group)
       }
-      print(head(seq))
       colnames(seq)[grep("group", colnames(seq), ignore.case = TRUE)] <- "Group"
       seq_group <- seq[!is.na(seq$Group), ]
       group <- unique(as.character(seq_group$Group))
 
-      pdf(paste(outloc, "groupwise_intensity_distribution.pdf", sep = "/"))
+      pdf(paste(outloc, "groupwise_concentration_distribution.pdf", sep = "/"))
       for (ii in 1:dim(targeted_table)[1]) {
-        # collect the non-zero values, the group and the column number of the samples
+        # collect the non-zero values, the group and the file name of the samples
         inten_group <- c()
         label_group <- c()
         name_group <- c()
@@ -133,11 +128,11 @@ generate_distribution_concentration <-
           tmp_intensity_group <- as.numeric(targeted_table[ii, group_list])
           group_list <- group_list[!tmp_intensity_group == 0]
           tmp_intensity_group <- tmp_intensity_group[!tmp_intensity_group == 0]
-          # tmp_intensity_study still has the study samples of the last target
-          if (length(tmp_intensity_study) >= min_num_nonmissing) {
+          # groups with too few samples are not shown
+          if (length(tmp_intensity_group) >= min_num_nonmissing) {
             inten_group <- c(inten_group, tmp_intensity_group)
             label_group <- c(label_group, rep(group[jj], length(tmp_intensity_group)))
-            name_group <- c(name_group, group_list)
+            name_group <- c(name_group, colnames(targeted_table)[group_list])
           }
         }
 
@@ -179,7 +174,7 @@ generate_distribution_concentration <-
             plotdata,
             subtitle = feature_subtitle(targeted_table, ii),
             title = as.character(targeted_table[ii, "Chemical_name"]),
-            colors = point_colors, labels = point_labels
+            axis_name = "concentration", colors = point_colors, labels = point_labels
           )
         }
       }

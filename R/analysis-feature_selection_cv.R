@@ -82,25 +82,33 @@ split_train_test <- function(X, Y, train.pct, kfold, seedvalue, balance.classes)
   )
 }
 
-# Keep only the features that are present in the training set and in the test set of the user (same mz
-# and time within the thresholds). Xtest is a feature table with mz and time.
+# Keep only the features that are present in the training set and in the test set of the user: the same
+# name, or the same mz and time within the thresholds. Xtest is a feature table like the training data.
 match_test_set <- function(Xtrain, mzrt, Xtest, Ytest, mz.thresh, time.thresh) {
-  mzrt_test <- Xtest[, c(1:2)]
-  sampnames_test <- colnames(Xtest[, -c(1:2)])
-  Xtest <- t(Xtest[, -c(1:2)])
+  test <- split_feature_table(as.data.frame(Xtest))
+  if (is.null(dim(mzrt)) != test$has_names) {
+    stop("The training and test sets need the same columns: either Name, or mz and time.")
+  }
+  Xtest <- test$X
   Ytest <- as.factor(Ytest[, 2])
 
-  matches <- getVenn(
-    dataA = mzrt, dataB = mzrt_test, name_a = "train", name_b = "test",
-    time.thresh = time.thresh, mz.thresh = mz.thresh, xMSanalyzer.outloc = getwd()
-  )
+  matches <- if (test$has_names) {
+    common_names <- intersect(mzrt, test$mzrt)
+    list(common = data.frame(index.A = match(common_names, mzrt), index.B = match(common_names, test$mzrt)))
+  } else {
+    getVenn(
+      dataA = mzrt, dataB = test$mzrt, name_a = "train", name_b = "test",
+      time.thresh = time.thresh, mz.thresh = mz.thresh, xMSanalyzer.outloc = getwd(), use.best.match = TRUE
+    )
+  }
   if (nrow(matches$common) < 1) {
     stop("No common features found.")
   }
+  # each feature of the training set has one feature of the test set; train_columns: columns that are kept
   list(
-    Xtrain = Xtrain[, unique(matches$common$index.A)],
-    Xtest = Xtest[, unique(matches$common$index.B)],
-    Ytest = Ytest, sampnames_test = sampnames_test
+    Xtrain = Xtrain[, matches$common$index.A, drop = FALSE],
+    Xtest = Xtest[, matches$common$index.B, drop = FALSE],
+    Ytest = Ytest, train_columns = matches$common$index.A
   )
 }
 
@@ -109,7 +117,7 @@ match_test_set <- function(Xtrain, mzrt, Xtest, Ytest, mz.thresh, time.thresh) {
 # Returns two tables with one row per feature and one column per method:
 #   selected:  1 if the feature is stable, i.e. selected in enough training sets, otherwise 0
 #   stability: proportion of the training sets in which the feature was selected (after the mzrt columns)
-select_stable_features <- function(X, Y, methods, learningsets, mzrt, mzrt_id, has_names, num.var.sel, kfold,
+select_stable_features <- function(X, Y, methods, learningsets, mzrt, mzrt_id, num.var.sel, kfold,
                                    pvalue.thresh, fdrmethod, fdrthresh, seedvalue, prop.select.thresh,
                                    aggregation.method, aggregation.max.iter) {
   learnmatrix <- learningsets@learnmatrix
@@ -133,27 +141,30 @@ select_stable_features <- function(X, Y, methods, learningsets, mzrt, mzrt_id, h
         temptrain <- t(X[learnmatrix[i, ], ])
         tempclass <- Y[learnmatrix[i, ]]
 
-        # random forest or regression
+        # random forest, support vector machine or regression
         if (method == "rfboruta") {
           varimp_res <- do_rf_boruta(X = temptrain, classlabels = tempclass, maxRuns = 1000)
+          rank_matrix[i, ] <- order(varimp_res, decreasing = TRUE)
           v1[which(varimp_res > 0), i] <- 1
         } else if (method == "rferadial") {
-          ranked_var_list <- diffexpsvmrfe(x = temptrain, y = tempclass, svmkernel = "radial")
-          v1[which(varimp_res < num.var.sel), i] <- 1
-        } else if (method %in% c("lmreg", "logitreg", "lmregrobust", "logitregrobust")) {
+          rank_matrix[i, ] <- diffexpsvmrfe(x = t(temptrain), y = tempclass, svmkernel = "radial")$featureRankedList
+          v1[rank_matrix[i, 1:num.var.sel], i] <- 1
+        } else if (grepl("reg", method)) {
+          # runlmreg() needs a feature table with mz and time in the first two columns
           lmregres <- runlmreg(
-            X = temptrain, Y = tempclass, pvalue.thresh = pvalue.thresh, fdrmethod = fdrmethod, fdrthresh = fdrthresh,
-            robust.estimate = method %in% c("lmregrobust", "logitregrobust"),
-            logistic_reg = method %in% c("logitreg", "logitregrobust")
+            X = data.frame(mz = seq_len(nrow(temptrain)), time = 1, temptrain), Y = tempclass, pvalue.thresh = pvalue.thresh, fdrmethod = fdrmethod, fdrthresh = fdrthresh,
+            robust.estimate = grepl("robust", method),
+            logistic_reg = method %in% c("logitreg", "logitregrobust"),
+            poisson_reg = method %in% c("poissonreg", "poissonregrobust")
           )
+          # the p-values are in the first column
+          rank_matrix[i, ] <- order(lmregres$all[, 1])
           v1[lmregres$selected.index, i] <- 1
-        }
+        } else {
+          # PLS
+          train_x <- t(temptrain)
+          rownames(train_x) <- seq(1, nrow(train_x))
 
-        # PLS. This part runs for all methods of this branch, not only for the PLS methods.
-        train_x <- t(temptrain)
-        rownames(train_x) <- seq(1, nrow(train_x))
-
-        if (ncol(train_x) > 0) {
           # best number of components (1 to 5) by cross-validation
           set.seed(123)
           opt_comp <- choose_pls_lda_ncomp(
@@ -161,20 +172,19 @@ select_stable_features <- function(X, Y, methods, learningsets, mzrt, mzrt_id, h
             nruncv = kfold, alpha = 2 / 3
           )
 
-          # orthogonal PLS: remove the variation that is not related to the classes, then use (s)PLS.
-          # `method` stays changed, so this is done for the first training set only.
+          # orthogonal PLS: remove the variation that is not related to the classes, then use (s)PLS
           if (method %in% c("ospls", "opls")) {
             train_x <- remove_orthogonal_variation(train_x, as.numeric(tempclass))
-            method <- if (method == "ospls") "spls" else "pls"
           }
 
-          if (method == "spls") {
+          if (method %in% c("spls", "ospls")) {
             # sparse PLS: features with a loading that is not zero
             linn.pls <- fit_plsda(train_x, tempclass, ncomp = opt_comp, keepX = rep(num.var.sel, opt_comp))
             pls_vip <- abs(linn.pls$loadings$X)
             if (opt_comp > 1) {
               pls_vip <- apply(pls_vip, 1, mean)
             }
+            rank_matrix[i, ] <- order(pls_vip, decreasing = TRUE)
             v1[which(pls_vip != 0), i] <- 1
           } else {
             # PLS: the num.var.sel features with the highest VIP (mean of the components)
@@ -197,16 +207,23 @@ select_stable_features <- function(X, Y, methods, learningsets, mzrt, mzrt_id, h
       } else {
         g1 <- CMA::GeneSelection(X = X, y = Y, learningsets = learningsets, method = method, trace = FALSE)
       }
+      # features from best to worst, one row per training set. With more than two classes there is one ranking
+      # for each comparison of the classes: sort the features by their best rank in any comparison.
       rank_matrix <- g1@rankings[[1]]
+      if (length(g1@rankings) > 1) {
+        for (i in 1:nrow(rank_matrix)) {
+          ranks <- vapply(g1@rankings, function(r) order(r[i, ]), numeric(ncol(rank_matrix)))
+          rank_matrix[i, ] <- order(apply(ranks, 1, min), rowMeans(ranks))
+        }
+      }
 
       # the num.var.sel best features of every training set
       v1 <- matrix(nrow = dim(X)[2], ncol = dim(rank_matrix)[1], 0)
       for (i in 1:dim(rank_matrix)[1]) {
-        top_features <- CMA::toplist(g1, iter = i, k = num.var.sel, show = FALSE)
         if (length(g1@rankings) > 1) {
-          varindex <- top_features[g1@rankings][, 1]
+          varindex <- rank_matrix[i, 1:num.var.sel]
         } else {
-          varindex <- top_features[, 1]
+          varindex <- CMA::toplist(g1, iter = i, k = num.var.sel, show = FALSE)[, 1]
         }
         v1[varindex, i] <- 1
       }
@@ -233,27 +250,16 @@ select_stable_features <- function(X, Y, methods, learningsets, mzrt, mzrt_id, h
     if (aggregation.method == "consensus") {
       # selected in at least prop.select.thresh of the training sets
       feat_sel_matrix[which(stability_measure >= prop.select.thresh), m] <- 1
+    } else if (aggregation.method %in% c("RankAggreg", "RankAggregGA")) {
+      # combine the ranked lists with the cross-entropy ("CE") or the genetic algorithm ("GA")
+      r1 <- RankAggreg(
+        x = ranked_list_2, k = num.var.sel, verbose = TRUE, distance = "Spearman",
+        method = if (aggregation.method == "RankAggreg") "CE" else "GA", maxIter = aggregation.max.iter
+      )
+      feat_sel_matrix[which(mzrt_id %in% r1$top.list), m] <- 1
     } else {
-      # Combine the ranked lists with the cross-entropy ("CE") or the genetic algorithm ("GA").
-      # Other values: features that were selected in all training sets.
-      if (aggregation.method %in% c("RankAggreg", "RankAggregGA")) {
-        r1 <- RankAggreg(
-          x = ranked_list_2, k = num.var.sel, verbose = TRUE, distance = "Spearman",
-          method = if (aggregation.method == "RankAggreg") "CE" else "GA", maxIter = aggregation.max.iter
-        )
-      } else {
-        feat_sel_matrix[which(stability_measure == 1), m] <- 1
-      }
-
-      # find the features of the combined list in the table
-      stability_matrix_1 <- as.data.frame(stability_matrix_1)
-      if (has_names) {
-        colnames(stability_matrix_1) <- c("Name", "stability_measure")
-        mz_rt_all <- stability_matrix_1$Name
-      } else {
-        mz_rt_all <- paste0(stability_matrix_1$mz, "_", stability_matrix_1$time)
-      }
-      feat_sel_matrix[which(mz_rt_all %in% r1$top.list), m] <- 1
+      # other values: features that were selected in all training sets
+      feat_sel_matrix[which(stability_measure == 1), m] <- 1
     }
   }
 
@@ -295,13 +301,9 @@ diffexp.biomarkers1 <-
       Y <- read.table(class_labels_file, sep = "\t", header = TRUE)
     }
 
-    # NA if there is no separate test set
-
-
     Xorig <- as.data.frame(X)
     features <- split_feature_table(Xorig)
     has_names <- features$has_names
-    mzrt <- features$mzrt
 
     X <- features$X
 
@@ -320,24 +322,19 @@ diffexp.biomarkers1 <-
 
     # ---- Training and test set ----
     Xtrain <- X
-
-
+    # columns of X that are used (all features, or the features that are also in the test set)
+    train_columns <- seq_len(ncol(X))
 
     if (split.train.test == TRUE && dim(X)[1] < 30) {
       print("N is too small for train/test analysis. Continuing using all data as training set.")
       Y <- as.factor(Y[, 2])
     } else if (split.train.test == TRUE) {
       # random split of the samples
-
       sets <- split_train_test(X, Y, train.pct, kfold, seedvalue, balance.classes)
       Xtrain <- sets$Xtrain
       Y <- sets$Ytrain
-
       Xtest <- sets$Xtest
       Ytest <- sets$Ytest
-
-
-
 
       if (!is_missing(confounder.matrix)) {
         confounder.matrix <- confounder.matrix[sets$train_index, ]
@@ -346,9 +343,12 @@ diffexp.biomarkers1 <-
       Y <- as.factor(Y[, 2])
       if (!is_missing(Xtest)) {
         # test set of the user
-        sets <- match_test_set(Xtrain, mzrt, Xtest, Ytest, mz.thresh, time.thresh)
+        sets <- match_test_set(Xtrain, features$mzrt, Xtest, Ytest, mz.thresh, time.thresh)
         Xtrain <- sets$Xtrain
         Xtest <- sets$Xtest
+        train_columns <- sets$train_columns
+        features$mzrt <- if (has_names) features$mzrt[train_columns] else features$mzrt[train_columns, ]
+        features$mzrt_id <- features$mzrt_id[train_columns]
         Ytest <- sets$Ytest
       } else {
         print("Using the training set as the test set")
@@ -357,7 +357,6 @@ diffexp.biomarkers1 <-
       }
     }
     X <- Xtrain
-
 
     if (!is_missing(Xtest) && ncol(Xtrain) != ncol(Xtest)) {
       stop("The train and test sets should have same number of variables.")
@@ -374,11 +373,14 @@ diffexp.biomarkers1 <-
     )
 
     # ---- Select the features ----
-    if (is_missing(good_feats_index)) {
+    if (!is_missing(good_feats_index)) {
+      # selected by the user: column numbers of the features that are left
+      good_feats_index <- which(train_columns %in% good_feats_index)
+    } else {
       if (!is_missing(feat.sel.methods)) {
         selection <- select_stable_features(
           X = X, Y = Y, methods = feat.sel.methods, learningsets = fiveCV10iter,
-          mzrt = mzrt, mzrt_id = features$mzrt_id, has_names = has_names, num.var.sel = num.var.sel, kfold = kfold,
+          mzrt = features$mzrt, mzrt_id = features$mzrt_id, num.var.sel = num.var.sel, kfold = kfold,
           pvalue.thresh = pvalue.thresh, fdrmethod = fdrmethod, fdrthresh = fdrthresh, seedvalue = seedvalue,
           prop.select.thresh = prop.select.thresh,
           aggregation.method = aggregation.method, aggregation.max.iter = aggregation.max.iter
@@ -386,7 +388,10 @@ diffexp.biomarkers1 <-
         feat_sel_matrix <- selection$selected
         stability_matrix_1 <- selection$stability
       } else {
-        feat_sel_matrix <- matrix(nrow = dim(Xtrain)[1], ncol = length(feat.sel.methods), 1)
+        # no method: keep all features
+        feat.sel.methods <- "all_features"
+        feat_sel_matrix <- matrix(nrow = ncol(Xtrain), ncol = 1, 1)
+        stability_matrix_1 <- cbind(features$mzrt, 1)
       }
 
       # number of methods that selected each feature
@@ -398,20 +403,16 @@ diffexp.biomarkers1 <-
       }
 
       colnames(stability_matrix_1) <- c(if (has_names) "mzrt" else c("mz", "time"), feat.sel.methods)
-      pdf("Results.pdf")
       write.table(stability_matrix_1, file = "stability_matrix.txt", sep = "\t", row.names = FALSE)
 
       # features that were selected by enough methods
       good_feats_index <- which(feat_sel_matrix >= num.methods.sel)
-    } else {
-      # the features were selected by the user
-      pdf("Results.pdf")
     }
 
     print("Number of features selected")
     print(length(good_feats_index))
 
     if (length(good_feats_index) > 1) {
-      return(good_feats_index)
+      return(train_columns[good_feats_index])
     }
   }

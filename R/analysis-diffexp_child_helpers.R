@@ -287,12 +287,18 @@ round_up_nice <- function(x, nice = c(1, 2, 4, 5, 6, 8, 10)) {
 # Write a table; without the mz and time columns if the features have names
 write_named_table <- function(table, file, has_names) {
   if (has_names) {
-    mz_time <- c(grep(colnames(table), pattern = "mz"), grep(colnames(table), pattern = "time"))
+    mz_time <- which(colnames(table) %in% c("mz", "time"))
     if (length(mz_time) > 0) {
       table <- table[, -mz_time]
     }
   }
   write.table(table, file = file, sep = "\t", row.names = FALSE)
+}
+
+# Text that identifies the features of a table. The mz alone is not enough, because different features
+# (e.g. isomers) can have the same mz.
+feature_id <- function(table) {
+  paste(table$mz, table$time, sep = "_")
 }
 
 # Sort a table by mz and time

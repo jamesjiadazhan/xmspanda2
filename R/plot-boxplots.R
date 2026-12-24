@@ -213,7 +213,7 @@ get_boxplots_child <- function(X, Y, feature_table_file, parentoutput_dir, class
         samples <- groupwiseindex[[c]]
         feat_vec <- c(feat_vec, get_intensities(m, samples))
         class_vec <- c(class_vec, rep(class_labels_levels[c], length(samples)))
-        sid_vec <- c(sid_vec, names((goodfeats[m, c(samples)])))
+        sid_vec <- c(sid_vec, colnames(goodfeats)[samples])
       }
 
       # one row per sample: sample name, group and intensity
@@ -305,19 +305,19 @@ get_boxplots_child <- function(X, Y, feature_table_file, parentoutput_dir, class
         } else {
           # ref.group.val: compare all groups with this group; FALSE: no reference group
           no_reference <- is_missing(ref.group.val)
+          reference <- if (no_reference) {
+            unique(temp_dm2$Factor2)[1]
+          } else if (ref.group.val != FALSE) {
+            ref.group.val
+          }
           if (!no_reference) {
             p <- p + group_pvalue(
-              data = temp_dm2, aes(group = Factor1), size = 5 * cex.plots,
-              ref.group = if (ref.group.val == FALSE) NULL else ref.group.val
+              data = temp_dm2, aes(group = Factor1), size = 5 * cex.plots, ref.group = reference
             )
           }
-          if (ggplot.type1 != TRUE) {
-            if (no_reference) {
-              ref.group.val <- unique(temp_dm2$Factor2)[1]
-            }
+          if (factor2_on_x) {
             p <- p + group_pvalue(
-              data = temp_dm2, aes(group = Factor2),
-              size = 5 * cex.plots, ref.group = ref.group.val
+              data = temp_dm2, aes(group = Factor2), size = 5 * cex.plots, ref.group = reference
             )
           }
         }
@@ -350,6 +350,11 @@ get_boxplots_child <- function(X, Y, feature_table_file, parentoutput_dir, class
       return(p)
     }
 
+    # evaluate the other arguments used by draw_boxplot(), so that they also exist in the worker processes
+    list(
+      ylabel, facet.nrow, facet.ncol, replace.outliers, replace.by.NA, alphabetical.order, class.levels,
+      position_dodge_width, ref.group.val, alphacol
+    )
     cl <- start_workers(numnodes)
     plot_res <- workers_lapply(
       cl, 1:dim(goodfeats)[1], draw_boxplot, plot_titles, class_labels_levels, col_vec, goodfeats, ggplot.type1,
@@ -379,13 +384,19 @@ get_boxplots_child <- function(X, Y, feature_table_file, parentoutput_dir, class
         }
       }
 
+      if (newdevice == TRUE) {
+        # the same file is opened again with the size for these pages; it is closed at the end
+        dev.off()
+      }
       pdf(boxplots_fname, width = plot.width - 0.5, height = plot.height - 0.5)
       for (figure in res) print(figure)
-      dev.off()
+      if (newdevice == FALSE) {
+        dev.off()
+      }
     }
   }
 
   if (newdevice == TRUE) {
-    try(dev.off(boxplots_fname), silent = TRUE)
+    try(dev.off(), silent = TRUE)
   }
 }

@@ -23,6 +23,28 @@ impute_knn <- function(x) {
   impute::impute.knn(x, k = 10, rowmax = 0.5, colmax = 0.8, maxp = 1500, rng.seed = 362436069)$data
 }
 
+# Bayesian PCA imputation (optional package pcaMethods); features in rows, samples in columns
+impute_bpca <- function(x) {
+  t(pcaMethods::completeObs(pcaMethods::pca(t(x), method = "bpca", nPcs = 3, scale = "uv")))
+}
+
+# Random forest imputation; features in rows, samples in columns. Features without any value stay missing.
+impute_random_forest <- function(x) {
+  x <- as.matrix(x)
+  has_values <- rowSums(!is.na(x)) > 0
+  x[has_values, ] <- t(RFimpute(t(x[has_values, , drop = FALSE]))$ximp)
+  x
+}
+
+# QRILC imputation; features in rows, samples in columns. Negative imputed values are set to 0.
+impute_qrilc <- function(x) {
+  x <- as.matrix(x)
+  imputed <- do.call(cbind, QRILCimpute(x))
+  missing <- which(is.na(x))
+  x[missing] <- pmax(imputed[missing], 0)
+  x
+}
+
 # QRILC: random values from the lower tail of each sample, for values missing because of low intensity
 # (method of the package imputeLCMD).
 # dataSet.mvs: features in rows, samples in columns. Returns a list with one vector per sample.

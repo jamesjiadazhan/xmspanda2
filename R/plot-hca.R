@@ -250,6 +250,15 @@ get_hca_child <-
         s1.samp <- silhouette(mycl_samples, distc)
         s2.metab <- silhouette(mycl_metabs, distr)
       }
+    } else {
+      # the table already has correlations, with the same variables in the rows and columns
+      if (nrow(data_m) != ncol(data_m)) {
+        stop("With input.type = \"correlation\", the table has to have the same number of rows and columns.")
+      }
+      distances <- as.dist(1 - data_m)
+      hc <- hr <- hclust(distances)
+      mycl_samples <- mycl_metabs <- cutree(hc, h = max(hc$height) / 2)
+      s1.samp <- s2.metab <- silhouette(mycl_samples, distances)
     }
 
     # ---- Quality of the clusters ----
@@ -286,7 +295,7 @@ get_hca_child <-
 
         settings <- list(
           x = data_m, Rowv = row_tree, Colv = col_tree, dendrogram = dendrogram, col = heatmap_cols,
-          scale = if (is.data.znorm == FALSE) "row" else "none",
+          scale = if (is.data.znorm == FALSE && input.type == "intensity") "row" else "none",
           key = TRUE, symkey = FALSE, density.info = "none", trace = "none", cexRow = cexRow, cexCol = cexCol,
           xlab = xlab_text, ylab = ylab_text, main = "", labRow = labRow.value, labCol = labCol.value, cex.main = 0.8
         )
@@ -309,17 +318,13 @@ get_hca_child <-
       }
 
       if (newdevice == TRUE) {
-        png("heatmap.jpeg", width = plots.width, height = plots.height, res = plots.res, type = plots.type, units = "in")
+        png("heatmap.png", width = plots.width, height = plots.height, res = plots.res, type = plots.type, units = "in")
       }
 
       if (hca_type == "two-way") {
         # clusters of features and samples
         rowcolors <- NA
         if (color.rows == TRUE) {
-          # The result is not used here, but the call has to stay: with more than 28 groups, the
-          # "journal" palette draws random numbers, and later random numbers would change.
-          get_cluster_colors(mycl_metabs)
-
           # no color bar for 100 or more clusters
           if (length(unique(mycl_metabs)) < 100) {
             bar_colors <- cluster_colors(length(mycl_metabs))
@@ -342,7 +347,10 @@ get_hca_child <-
         h73 <- draw_heatmap(as.dendrogram(hr), as.dendrogram(hc), "both", rowcolors)
       } else if (hca_type %in% c("one-way", "oneway_features", "features")) {
         # clusters of features; the samples keep their order
-        rowcolors <- if (color.rows == TRUE) get_cluster_colors(mycl_metabs)[as.numeric(mycl_metabs) + 1] else NA
+        # features that are in no cluster have the label 0
+        first_label <- min(as.numeric(mycl_metabs), na.rm = TRUE)
+        color_number <- as.numeric(mycl_metabs) + if (first_label == 0) 1 else 0
+        rowcolors <- if (color.rows == TRUE) get_cluster_colors(mycl_metabs)[color_number] else NA
         h73 <- draw_heatmap(as.dendrogram(hr), NULL, "row", rowcolors)
         mycl_samples <- seq(1, dim(data_m)[2])
       } else if (hca_type %in% c("samples", "oneway_samples")) {

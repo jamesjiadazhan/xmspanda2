@@ -32,33 +32,18 @@ get_scatter_plots <-
 
     col_vec <- palette_colors(scatterplot.col.opt, n_colors = 1, alphacol = alphacol, custom = "ramp")
 
+    dir.create(parentoutput_dir, showWarnings = FALSE)
+    setwd(parentoutput_dir)
+
     # the table starts either with "Name" or with mz and time
     cnames <- tolower(colnames(data_matrix))
     check_names <- grep(cnames, pattern = "^name$")
     if (length(check_names) > 0) {
       if (check_names == 1) {
-        has_mz <- length(grep(cnames, pattern = "^mz$")) > 0
-        has_time <- length(grep(cnames, pattern = "^time$")) > 0
-        if (!has_mz && !has_time) {
-          # only names: number the features instead of using mz and time
-          mz <- seq(1.00001, nrow(data_matrix) + 1, 1)
-          time <- seq(1.01, nrow(data_matrix) + 1, 1)
-          X <- as.data.frame(data_matrix)
-          Name <- as.character(X[, check_names])
-          X <- cbind(mz, time, X[, -check_names])
-          names_with_mz_time <- cbind(Name, mz, time)
-          names_with_mz_time <- as.data.frame(names_with_mz_time)
-          write.table(names_with_mz_time, file = "Stage1/Name_mz_time_mapping.txt", sep = "\t", row.names = FALSE)
-          X <- as.data.frame(X)
-        } else if (has_mz && has_time) {
-          Name <- as.character(X[, check_names])
-          X <- X[, -check_names]
-          names_with_mz_time <- cbind(Name, X$mz, X$time)
-          colnames(names_with_mz_time) <- c("Name", "mz", "time")
-          names_with_mz_time <- as.data.frame(names_with_mz_time)
-          X <- as.data.frame(X)
-          write.table(names_with_mz_time, file = "Stage1/Name_mz_time_mapping.txt", sep = "\t", row.names = FALSE)
-        }
+        # the table with the names is saved in the output folder
+        named_table <- separate_name_column(data_matrix, cnames)
+        data_matrix <- named_table$table
+        names_with_mz_time <- named_table$names
       }
     } else if (!identical(cnames[1:2], c("mz", "time"))) {
       stop(
@@ -67,10 +52,6 @@ get_scatter_plots <-
       )
     }
 
-    dir.create(parentoutput_dir, showWarnings = FALSE)
-    setwd(parentoutput_dir)
-
-    data_matrix <- X
     mzvec <- data_matrix[, 1]
     timevec <- data_matrix[, 2]
     goodfeats <- as.matrix(data_matrix[, -c(1:2)])

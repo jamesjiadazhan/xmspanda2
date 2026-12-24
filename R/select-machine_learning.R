@@ -134,11 +134,10 @@ do_mars <-
       }
     }
 
-    # fit the model again with the degree that has the largest GCV value
+    # fit the model again with the degree that has the smallest generalized cross-validation error (GCV)
     mars_res <- lapply(1:3, function(degree) fit_mars(degree))
     gcv_list <- c(mars_res[[1]]$gcv, mars_res[[2]]$gcv, mars_res[[3]]$gcv)
-    max_gcv <- which(gcv_list == max(gcv_list, na.rm = TRUE))
-    mars_res <- fit_mars(max_gcv[1])
+    mars_res <- fit_mars(which.min(gcv_list))
 
     # ---- Importance of the features ----
 

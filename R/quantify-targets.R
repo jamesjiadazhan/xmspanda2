@@ -148,7 +148,7 @@ quant <-
     mz_error <- overlap$`mz.difference(ppm)`
     r_targeted_table <- ref_table[overlap$index.A, ]
     if (run_step("3")) {
-      foldchange <- foldchange_table[overlap$index.B, 3]
+      foldchange <- match_foldchange(foldchange_table, avg_feature_table)[overlap$index.B]
       r_targeted_table <- cbind(r_targeted_table, foldchange)
     }
     r_targeted_table <- cbind(r_targeted_table, mz_error)
@@ -199,6 +199,20 @@ quant <-
       print("Step 3 complete")
     }
   }
+
+# Fold change (third column) of each row of the feature table. The rows are matched by mz and time (columns 1
+# and 2). If this is not possible, both tables need the same features in the same order.
+match_foldchange <- function(foldchange_table, feature_table) {
+  row_id <- function(tab) paste(round(as.numeric(tab[, 1]), 5), round(as.numeric(tab[, 2]), 2))
+  rows <- suppressWarnings(match(row_id(feature_table), row_id(foldchange_table)))
+  if (!anyNA(rows)) {
+    return(foldchange_table[rows, 3])
+  }
+  if (nrow(foldchange_table) != nrow(feature_table)) {
+    stop("The features (mz and time) in the fold change list and in the feature table are not the same.")
+  }
+  foldchange_table[, 3]
+}
 
 # Concentrations from the response factors of the reference samples (qstd) of each batch:
 # response factor = known concentration / mean intensity in the reference samples,

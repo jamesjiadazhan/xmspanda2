@@ -62,7 +62,7 @@ server <- function(input, output, session) {
   output$checkvip <- reactive({
     pick_by_mode(
       classification = any(input$featselmethodi %in% c("pls", "o1pls", "spls")),
-      classification_paired = any(input$featselmethodi %in% c("spls1wayrepeat", "spls2wayrepeat")),
+      classification_paired = any(input$featselmethodii %in% c("spls1wayrepeat", "spls2wayrepeat")),
       regression = any(input$featselmethodiii %in% c("pls", "o1pls", "spls")),
       regression_paired = any(input$featselmethodiv %in% c("lmregrepeat", "plsrepeat", "splsrepeat"))
     )
@@ -73,10 +73,12 @@ server <- function(input, output, session) {
   output$checkmax_varsel <- reactive({
     pick_by_mode(
       classification = any(input$featselmethodi %in% c("rfesvm", "RF", "spls")),
-      classification_paired = any(input$featselmethodi %in% c("spls1wayrepeat", "spls2wayrepeat")),
+      classification_paired = any(input$featselmethodii %in% c("spls1wayrepeat", "spls2wayrepeat")),
       regression = any(input$featselmethodiii %in% c("RF", "spls"))
     )
   })
+
+  outputOptions(output, "checkmax_varsel", suspendWhenHidden = FALSE)
 
   # Selected feature selection methods at the time of the click on the start button
   featselmethod_check <- eventReactive(input$go, {
@@ -116,10 +118,7 @@ server <- function(input, output, session) {
       checks <- c(
         checks,
         check_number(session, input, "abs_cor_thresh", "Absolute correlation threshold", 0, 1),
-        # this check closes the alert of abs_cor_thresh, not its own alert
-        check_number(session, input, "cor_fdrthresh", "FDR threshold for correlation analysis", 0, 1,
-          close_id = "abs_cor_threshAlert"
-        )
+        check_number(session, input, "cor_fdrthresh", "FDR threshold for correlation analysis", 0, 1)
       )
     }
     all(checks)
@@ -234,12 +233,10 @@ server <- function(input, output, session) {
         fdr_method <- gsub(" \\(.*\\)", "", value_or_default(input$fdr_method, "BH"))
 
         # -1 = no legend
-        if (input$hca.cex.legend == (-1)) {
-          input$hca.cex.legend <- NA
-        }
+        hca.cex.legend <- if (input$hca.cex.legend == (-1)) NA else input$hca.cex.legend
 
         # see the manual of diffexp.lite() for more arguments and their description
-        demetabs_res <- diffexp.lite(
+        demetabs_res <- try(diffexp.lite(
           # 1) input files and output folder
           Xmat = featuretable(),
           outloc = session_outloc(),
@@ -262,7 +259,7 @@ server <- function(input, output, session) {
           fdrmethod = fdr_method,
           analysismode = input$analysismode,
           pls_vip_thresh = pls_vip_thresh,
-          pls_ncomp = input$pls_ncomp,
+          pls_ncomp = 5,
           foldchangethresh = foldchangethresh,
           optselect = TRUE,
           max_comp_sel = input$max_comp_sel,
@@ -291,10 +288,11 @@ server <- function(input, output, session) {
           generate.boxplots = input$boxplot.bool,
           color.palette = input$color.palette,
           limma.contrasts.type = input$limma.contrasts.type,
-          hca.cex.legend = input$hca.cex.legend,
+          hca.cex.legend = hca.cex.legend,
           hca.labRow.value = input$hca.labRow.value,
+          # this app has one setting for the row and the column names
           hca.labCol.value = input$hca.labRow.value
-        )
+        ), silent = TRUE)
 
         check$count <- 0
         done$count <- 1
@@ -360,7 +358,7 @@ server <- function(input, output, session) {
   observeEvent(input$methodout, {
     # folder of the method: "<method>signalthresh..." in Stage2
     stage2_dirs <- list.dirs(paste0(session_outloc(), "/Stage2"), recursive = FALSE, full.names = FALSE)
-    folder <- grep(paste0(input$methodout, "signalthresh"), stage2_dirs, value = TRUE)
+    folder <- grep(paste0("^", input$methodout, "signalthresh"), stage2_dirs, value = TRUE)
     figure_dir <- paste(session_outloc(), "Stage2", folder, sep = "/")
     figure_files <- list.files(figure_dir, ".png", recursive = TRUE, full.names = FALSE)
 
@@ -462,26 +460,26 @@ server <- function(input, output, session) {
         compare.normalization(
           Xmat = norm_metab_data(), Ymat = norm_class_data(), Zmat = NA,
           feature_table_file = NA, parentoutput_dir = session_outloc2(), class_labels_file = NA,
-          num_replicates = 1, feat.filt.thresh = NA, summarize.replicates = TRUE, summary.method = "mean",
-          all.missing.thresh = 0.5, group.missing.thresh = 0.7,
-          missing.val = 0, samplermindex = NA, rep.max.missing.thresh = 0.5,
-          summary.na.replacement = input$summary_na_replacement,
+          num_replicates = value_or_default(input$norm_numreplicate, 1), feat.filt.thresh = NA,
+          summarize.replicates = as_flag(input$norm_use_summarizion), summary.method = input$norm_summarization_method,
+          all.missing.thresh = value_or_default(input$norm_all_missing_thresh, 0.5),
+          group.missing.thresh = value_or_default(input$norm_group_missing_thresh, 0.8),
+          missing.val = 0, samplermindex = NA, rep.max.missing.thresh = value_or_default(input$norm_summarization_ratio, 0.3),
+          summary.na.replacement = input$norm_summary_na_replacement,
           featselmethod = "limma", pairedanalysis = FALSE,
           normalization.method = input$normalization.method, input.intensity.scale = "raw",
           abs.cor.thresh = abs.cor.thresh, pvalue.thresh = input$pvalue.thresh, cor.fdrthresh = input$cor.fdrthresh,
           cex.plots = 0.7, plots.width = 8, plots.height = 8, plots.res = 600, plots.type = "cairo",
           heatmap.col.opt = "RdBu", cor.method = "spearman", pca.ellipse = FALSE, ground_truth_file = NA,
-          cutree.method = "default", rsd.filt.thresh = 1, alphabetical.order = TRUE,
+          cutree.method = "default", rsd.filt.thresh = value_or_default(input$norm_rsd_filt_list, 0), alphabetical.order = TRUE,
           analysistype = input$analysistype, lme.modeltype = "RI",
-          study.design = input$study.design, log2.transform.constant = input$log2.transform.constant
+          study.design = input$study.design, log2.transform.constant = input$norm_log2.transform.constant
         )
 
         normdone2$count <- 1
         normcheck2$count <- 0
         zip_results(session_outloc2())
         print("Processing complete. Please click on download button to save the results.")
-
-        normstart <- reactiveValues(count = 0)
       } else {
         NULL
       }
@@ -556,7 +554,7 @@ server <- function(input, output, session) {
         lineplot.lty.option = c("solid", "dashed", "dotted", "dotdash", "longdash", "twodash"),
         timeseries.lineplots = input$pca.timeseries.lineplots, pcacenter = TRUE, pcascale = TRUE,
         alphabetical.order = input$pca.alphabetical.order,
-        analysistype = input$pca.analysistype, lme.modeltype = lme.modeltype
+        study.design = input$pca.analysistype, lme.modeltype = "RI"
       )
 
       pcadone2$count <- 1
@@ -645,7 +643,7 @@ server <- function(input, output, session) {
         alphabetical.order = input$boxplot.alphabetical.order, name = NA,
         add.jitter = input$boxplot_jitter_1, add.pvalues = input$boxplot_pvalues_1,
         class.levels = NA, fill.plots = TRUE,
-        connectpairedsamples = FALSE, boxplot.type = input$boxplot.type,
+        connectpairedsamples = FALSE, boxplot.type = input$boxplot.type.aa,
         study.design = input$boxplot.analysistype,
         multiple.figures.perpanel = FALSE, ggplot.type1 = input$boxplot.ggplot.type1, replace.outliers = FALSE,
         plot.height = input$boxplot.plots.height, plot.width = input$boxplot.plots.width,
@@ -994,6 +992,7 @@ server <- function(input, output, session) {
           min_num_nonmissing = 3,
           targetID = targetID,
           minhit = minhit,
+          foldchange_thresh = max(value_or_default(input$foldchange_thresh, 2), 1.1), # base of a logarithm
           groupcheck = groupcheck,
           highcolor = highcolor,
           lowcolor = lowcolor
@@ -1003,8 +1002,6 @@ server <- function(input, output, session) {
         check3$count <- 0
         zip_results(session_outloc_quant())
         print("Processing complete. Please click on download button to save the results.")
-
-        start3 <- reactiveValues(count = 0)
       })
     } else {
       NULL

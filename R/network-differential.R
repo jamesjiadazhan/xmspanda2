@@ -45,17 +45,13 @@ diffrank_eval <-
     }
     class_labels_levels <- levels(as.factor(classgroup))
 
-    # names of the nodes: mz_time
-    rnames <- paste(data_matrix$mz, data_matrix$time, sep = "_")
-
-    data_matrix_orig <- data_matrix
-
     # the table starts either with "Name" or with mz and time
     cnames <- tolower(colnames(data_matrix))
     check_names <- grep(cnames, pattern = "^name$")
     if (length(check_names) > 0) {
       if (check_names == 1) {
-        data_matrix <- separate_name_column(data_matrix, cnames)$table
+        named_table <- separate_name_column(data_matrix, cnames)
+        data_matrix <- named_table$table
       }
     } else {
       if (!identical(cnames[1:2], c("mz", "time"))) {
@@ -64,8 +60,17 @@ diffrank_eval <-
           "mz and time in columns A and B. Please check example files."
         )
       }
-      data_matrix <- data_matrix[, -c(1:2)]
     }
+
+    # names of the nodes: mz_time, or the names of the features if there are no mz and time
+    if (length(check_names) > 0 && !("mz" %in% cnames)) {
+      rnames <- as.character(named_table$names$Name)
+    } else {
+      rnames <- paste(data_matrix$mz, data_matrix$time, sep = "_")
+    }
+
+    data_matrix_orig <- data_matrix
+    data_matrix <- data_matrix[, -c(1:2)]
 
     rnamesAB <- gsub(pattern = "NA_NA", replacement = NA, x = rnames)
     rnamesAB <- na.omit(rnamesAB)
@@ -124,9 +129,9 @@ diffrank_eval <-
         simmat <- replace(simmat, which(is.na(simmat)), 0)
         file_suffix <- ""
       } else {
-        simmat <- round(simmat, 3)
         file_suffix <- paste0(".corthresh", abs.cor.thresh)
       }
+      simmat <- round(simmat, 3)
       simmat[which(abs(simmat) < abs.cor.thresh)] <- 0
       rownames(simmat) <- rnamesAB
       colnames(simmat) <- rnamesAB

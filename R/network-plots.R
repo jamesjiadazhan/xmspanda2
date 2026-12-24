@@ -132,9 +132,10 @@ plot_graph <-
     if (nrow(df) > 0) {
       df <- df[order(df$weight, df$to), ]
 
-      # remove the letters X (first column) and Y (second column) from the names of the nodes
-      df$from <- gsub(df$from, pattern = "X", replacement = "")
-      df$to <- gsub(df$to, pattern = "Y", replacement = "")
+      # Remove the letter X (first column) or Y (second column) at the beginning of the names. X1 and Y1
+      # are the same feature: both columns have the features of one table (see analysis-diffexp_child.R).
+      df$from <- sub("^X", "", df$from)
+      df$to <- sub("^Y", "", df$to)
 
       # ---- Graph and types of the nodes ----
 
@@ -175,6 +176,11 @@ plot_graph <-
       add_shape("triangle", plot = mytriangle)
       # no clipping, edges will be below the vertices anyway
       add_shape("star", clip = shape_noclip, plot = mystar, parameters = list(vertex.norays = 5))
+
+      nodes <- data.frame(nodes = nodes_vec)
+      links <- df[, c(1:2)]
+      # layout of the nodes (only for "radial")
+      l <- NULL
 
       if (graphmethod == "radial") {
         # ---- Drawing ----
@@ -227,12 +233,7 @@ plot_graph <-
 
         try(mtext(paste0(filename, ".png"), line = 3, cex = 0.6, col = "brown", side = 1, adj = 0), silent = TRUE)
 
-        # ---- Tables of the nodes and edges; interactive plot ----
-
-        nodes <- V(sg)$name
-        nodes <- as.data.frame(nodes)
-        links <- df[, c(1:2)]
-        links <- as.data.frame(links)
+        # ---- Interactive plot ----
 
         if (!is_missing(maxnodesperclass) && interactive == TRUE) {
           tkid <- tkplot(sg, canvas.width = 1050, canvas.height = 750)
@@ -264,7 +265,10 @@ plot_graph <-
       } else {
         # other graph methods ("BAM")
         set.seed(seednum)
-        plot(sg, nodeAttrs = nAttrs)
+        check_installed("Rgraphviz")
+        # the drawing needs a graphNEL object and positive weights
+        graph_plot <- methods::as(graph::graphBAM(transform(df, weight = abs(weight))), "graphNEL")
+        Rgraphviz::plot(graph_plot, nodeAttrs = nAttrs)
       }
       return(list(nodes = nodes, links = links, sg = sg, link_matrix = df, layout_matrix = l))
     } else {

@@ -17,31 +17,26 @@ do_cor <-
 
     # ---- Selected features and features to compare them with ----
 
-    if (dim(data_m_fc_withfeats)[1] > 1) {
-      if (!is_missing(subindex[1])) {
-        goodfeats <- data_m_fc_withfeats[subindex, ]
-      } else {
-        goodfeats <- data_m_fc_withfeats
-      }
-
-      if (!is_missing(targetindex[1])) {
-        data_m_fc_withfeats <- data_m_fc_withfeats[targetindex, ]
-      }
-
-      # leave the selected features out of the other features, if enough features remain
-      if (!is_missing(subindex[1]) && length(subindex) < (nrow(data_m_fc_withfeats) - 2)) {
-        data_m_fc_withfeats <- data_m_fc_withfeats[-subindex, ]
-      }
-
-      # samples in rows, features in columns
-      m1 <- apply(data_m_fc_withfeats[, -c(1:2)], 2, as.numeric)
-      rownames(m1) <- paste0("mzid_", seq(1, dim(data_m_fc_withfeats)[1]))
-      data_mt <- t(m1)
-    } else {
-      m1 <- as.numeric(data_m_fc_withfeats[, -c(1:2)])
-      data_mt <- as.matrix(m1)
+    if (nrow(data_m_fc_withfeats) < 2) {
+      stop("At least two features are needed for the correlation analysis.")
     }
-    goodfeats <- as.data.frame(goodfeats)
+
+    # row numbers of the selected and of the other features (by default all features)
+    all_rows <- seq_len(nrow(data_m_fc_withfeats))
+    selected_rows <- if (is_missing(subindex[1])) all_rows else subindex
+    other_rows <- if (is_missing(targetindex[1])) all_rows else targetindex
+
+    # leave the selected features out of the other features, if enough features remain
+    if (!is_missing(subindex[1]) && length(subindex) < (length(other_rows) - 2)) {
+      other_rows <- other_rows[!other_rows %in% subindex]
+    }
+
+    goodfeats <- as.data.frame(data_m_fc_withfeats[selected_rows, , drop = FALSE])
+    data_m_fc_withfeats <- data_m_fc_withfeats[other_rows, , drop = FALSE]
+
+    # samples in rows, features in columns
+    data_mt <- apply(data_m_fc_withfeats[, -c(1:2)], 1, as.numeric)
+    dimnames(data_mt) <- list(colnames(data_m_fc_withfeats)[-c(1:2)], paste0("mzid_", seq_along(other_rows)))
 
     # ---- Correlations and q-values ----
 
@@ -51,12 +46,10 @@ do_cor <-
     temp_mat <- rbind(goodfeats[, -c(1:2)], t(data_mt))
     pearson_res <- cor(t(temp_mat), method = cor.method)
     num_selected <- dim(goodfeats[, -c(1:2)])[1]
-    pearson_res <- pearson_res[c(1:num_selected), -c(1:num_selected)]
+    pearson_res <- pearson_res[c(1:num_selected), -c(1:num_selected), drop = FALSE]
 
     # other features in rows, selected features in columns
-    cormat <- as.data.frame(pearson_res)
-    cormat <- as.matrix(cormat)
-    cormat <- t(cormat)
+    cormat <- t(pearson_res)
 
     # q-values for each selected feature; NA if fdrtool fails, e.g. because of too few correlations.
     # Plots of fdrtool go to fdrtoolB.pdf.
@@ -93,94 +86,90 @@ do_cor <-
 
     # sig_cor_filt: without the features that have no significant correlations
     sig_cor_filt <- sig_cor
-    bad_index <- which(apply(sig_cor, 1, sum) == 0)
+    bad_index <- which(rowSums(abs(sig_cor)) == 0)
     if (length(bad_index) > 0) {
-      sig_cor_filt <- sig_cor[-bad_index, ]
+      sig_cor_filt <- sig_cor[-bad_index, , drop = FALSE]
     }
 
-    mz_index <- which(data_m_fc_withfeats$mz %in% goodfeats$mz)
-    if (length(mz_index) == length(data_m_fc_withfeats$mz)) {
+    if (identical(as.integer(other_rows), as.integer(selected_rows))) {
       # all features are compared with each other: keep every pair only once
       sig_cor_filt[lower.tri(sig_cor_filt) == TRUE] <- 0
       diag(sig_cor_filt) <- 0
-    } else if (length(mz_index) > 0) {
+    } else if (any(other_rows %in% selected_rows)) {
       # remove the selected features from the rows
-      sig_cor_filt <- sig_cor_filt[-mz_index, ]
+      sig_cor_filt <- sig_cor_filt[!rownames(sig_cor_filt) %in% colnames(sig_cor_filt), , drop = FALSE]
     }
     sig_cor_filt <- unique(sig_cor_filt)
 
     if (length(sig_cor_filt) > 0) {
-      # only for a table with several columns (not for a vector)
-      if (length(sig_cor_filt) > dim(as.data.frame(sig_cor_filt))[1] && (length(sig_cor_filt) > 1)) {
-        # ---- Tables ----
+      # ---- Tables ----
 
-        # sort by the largest absolute correlation of each feature
-        check_cor <- apply(abs(sig_cor_filt), 1, function(x) {
-          max(x, na.rm = TRUE)
-        })
-        sig_cor_filt <- sig_cor_filt[order(check_cor, decreasing = TRUE), ]
-        sig_cor_filt <- na.omit(sig_cor_filt)
+      # sort by the largest absolute correlation of each feature
+      check_cor <- apply(abs(sig_cor_filt), 1, function(x) {
+        max(x, na.rm = TRUE)
+      })
+      sig_cor_filt <- sig_cor_filt[order(check_cor, decreasing = TRUE), , drop = FALSE]
+      sig_cor_filt <- na.omit(sig_cor_filt)
 
-        # table with m/z values as names
-        fname <- paste0("Tables/cor.matrix_selectedvsallfeaturescorthresh", abs.cor.thresh, networkscope, "_mzlabels.txt")
-        write.table(sig_cor_filt, file = fname, sep = "\t", row.names = TRUE)
+      # table with m/z values as names
+      fname <- paste0("Tables/cor.matrix_selectedvsallfeaturescorthresh", abs.cor.thresh, networkscope, "_mzlabels.txt")
+      write.table(sig_cor_filt, file = fname, sep = "\t", row.names = TRUE)
 
-        if (length(sig_cor_filt) == 0 || nrow(sig_cor_filt) == 0) {
-          stop("No correlations found.")
+      if (length(sig_cor_filt) == 0 || nrow(sig_cor_filt) == 0) {
+        stop("No correlations found.")
+      }
+
+      # the same table with short names for the plot: X1, X2, ... (other features) and Y1, Y2, ...
+      # (selected features)
+      colnames(sig_cor_filt) <- paste0("Y", seq(1, length(colnames(sig_cor_filt))))
+      rownames(sig_cor_filt) <- paste0("X", seq(1, length(rownames(sig_cor_filt))))
+      fname <- paste0(
+        "Tables/cor.matrix_selectedvsallfeaturescorthresh", abs.cor.thresh, networkscope, "_rowcolnumlabels.txt"
+      )
+      write.table(sig_cor_filt, file = fname, sep = "\t", row.names = TRUE)
+
+      # ---- Network plot ----
+
+      if (length(which(check_cor >= abs.cor.thresh)) > 0) {
+        # only the features with the strongest correlations
+        if (!is_missing(max.cor.num)) {
+          if (max.cor.num > dim(sig_cor_filt)[1]) {
+            max.cor.num <- dim(sig_cor_filt)[1]
+          }
+          sig_cor_filt <- sig_cor_filt[1:max.cor.num, , drop = FALSE]
         }
 
-        # the same table with short names for the plot: X1, X2, ... (other features) and Y1, Y2, ...
-        # (selected features)
-        colnames(sig_cor_filt) <- paste0("Y", seq(1, length(colnames(sig_cor_filt))))
-        rownames(sig_cor_filt) <- paste0("X", seq(1, length(rownames(sig_cor_filt))))
-        fname <- paste0(
-          "Tables/cor.matrix_selectedvsallfeaturescorthresh", abs.cor.thresh, networkscope, "_rowcolnumlabels.txt"
+        if (newdevice == TRUE) {
+          pdf(paste0("Figures/Level2_networkplot_selectedvsall", networkscope, "corthresh", abs.cor.thresh, ".pdf"))
+        }
+
+        set.seed(netrandseed)
+        net_result <- plot_association_network(
+          cap_correlations(sig_cor_filt),
+          cutoff = abs.cor.thresh, color.node = net_node_colors,
+          shape.node = c("rectangle", "circle"),
+          color.edge = c("red", "blue"), cex.node.name = 0.3
         )
-        write.table(sig_cor_filt, file = fname, sep = "\t", row.names = TRUE)
 
-        # ---- Network plot ----
+        cytoscape_fname <- paste0(
+          "Figures/Networkplot_selectedvsallfeatures", networkscope, "corthresh", abs.cor.thresh, ".gml"
+        )
+        write_graph(net_result$gR, file = cytoscape_fname, format = "gml")
 
-        if (length(which(check_cor >= abs.cor.thresh)) > 0) {
-          # only the features with the strongest correlations
-          if (!is_missing(max.cor.num)) {
-            if (max.cor.num > dim(sig_cor_filt)[1]) {
-              max.cor.num <- dim(sig_cor_filt)[1]
-            }
-            sig_cor_filt <- sig_cor_filt[1:max.cor.num, ]
-          }
-
-          if (newdevice == TRUE) {
-            pdf(paste0("Figures/Level2_networkplot_selectedvsall", networkscope, "corthresh", abs.cor.thresh, ".pdf"))
-          }
-
-          set.seed(netrandseed)
-          net_result <- plot_association_network(
-            cap_correlations(sig_cor_filt),
-            cutoff = abs.cor.thresh, color.node = net_node_colors,
-            shape.node = c("rectangle", "circle"),
-            color.edge = c("red", "blue"), cex.node.name = 0.3
+        if (net_legend == TRUE) {
+          legend("bottomright", c("Selected features", "Other features"),
+            pch = c(22, 19), col = net_node_colors, cex = cex.plots, title = "Legend:"
           )
-
-          cytoscape_fname <- paste0(
-            "Figures/Networkplot_selectedvsallfeatures", networkscope, "corthresh", abs.cor.thresh, ".gml"
-          )
-          write_graph(net_result$gR, file = cytoscape_fname, format = "gml")
-
-          if (net_legend == TRUE) {
-            legend("bottomright", c("Selected features", "Other features"),
-              pch = c(22, 19), col = net_node_colors, cex = cex.plots, title = "Legend:"
-            )
-          }
-
-          if (newdevice == TRUE) {
-            try(dev.off(), silent = TRUE)
-          }
-        } else {
-          network_name <- if (networkscope == "all") "Metabolome-wide" else "Targeted"
-          print(paste0(
-            network_name, " correlation network can not be generated as the correlation threshold criteria is not met."
-          ))
         }
+
+        if (newdevice == TRUE) {
+          try(dev.off(), silent = TRUE)
+        }
+      } else {
+        network_name <- if (networkscope == "all") "Metabolome-wide" else "Targeted"
+        print(paste0(
+          network_name, " correlation network can not be generated as the correlation threshold criteria is not met."
+        ))
       }
     } else {
       cat("No significant correlations found.", sep = "\n")
@@ -197,7 +186,7 @@ edges_to_matrix <- function(net, node_names) {
   colnames(netcormat) <- node_names
   rownames(netcormat) <- node_names
 
-  for (i in 1:(dim(net)[1])) {
+  for (i in seq_len(nrow(net))) {
     netcormat[net$node1[i], net$node2[i]] <- net$pcor[i]
     netcormat[net$node2[i], net$node1[i]] <- net$pcor[i]
   }
@@ -208,7 +197,7 @@ edges_to_matrix <- function(net, node_names) {
 # Partial correlation network (optional packages corpcor and GeneNet). Gaussian graphical model: correlations
 # of two features without the influence of the other features. data_m_fc_withfeats: feature table (mz, time,
 # samples); sigfeats.index and targeted.index: rows of the selected and the target features (NA: all).
-# cor.fdrthresh: threshold for the q-values; NA uses only the raw p-values and -1 keeps all correlations.
+# cor.fdrthresh: threshold for the q-values; NA uses the raw p-values (p <= 0.05) and -1 keeps all correlations.
 # Returns the matrix of the partial correlations (selected features in columns if a plot was made).
 get_partial_cornet <-
   function(data_m_fc_withfeats, sigfeats.index = NA, targeted.index = NA, networkscope = "global",
@@ -247,28 +236,26 @@ get_partial_cornet <-
       # no test: use all partial correlations
       netcormat <- p1
     } else {
+      edge.list <- GeneNet::network.test.edges(p1, fdr = TRUE, verbose = FALSE, plot = FALSE)
       if (is_missing(cor.fdrthresh)) {
-        # only raw p-values
-        edge.list <- GeneNet::network.test.edges(p1, fdr = FALSE, verbose = FALSE, plot = FALSE)
-        net <- GeneNet::extract.network(edge.list, cutoff.ggm = 0.80, verbose = FALSE)
+        # raw p-values
+        net <- edge.list[which(edge.list$pval <= 0.05), ]
       } else {
-        edge.list <- GeneNet::network.test.edges(p1, fdr = TRUE, verbose = FALSE, plot = FALSE)
         net <- GeneNet::extract.network(edge.list,
           method.ggm = "qval", cutoff.ggm = (1 - cor.fdrthresh), verbose = FALSE
         )
       }
       netcormat <- edges_to_matrix(net, colnames(p1))
-
-      if (is_missing(targeted.index)) {
-        targeted.index <- seq(1, dim(netcormat)[2])
-      }
+    }
+    if (is_missing(targeted.index)) {
+      targeted.index <- seq_len(ncol(netcormat))
     }
 
     # selected features in rows, target features in columns
     if (!is_missing(sigfeats.index)) {
-      netcormat <- netcormat[c(sigfeats.index), c(targeted.index)]
+      netcormat <- netcormat[c(sigfeats.index), c(targeted.index), drop = FALSE]
     } else {
-      netcormat <- netcormat[, c(targeted.index)]
+      netcormat <- netcormat[, c(targeted.index), drop = FALSE]
     }
 
     # ---- Table and network plot ----
@@ -285,7 +272,7 @@ get_partial_cornet <-
         rownames(netcormat) <- paste0("X", seq(1, dim(netcormat)[1]))
 
         if (newdevice == TRUE) {
-          pdf(paste0("Figures/partial_corsig", cor.fdrthresh, "network.tiff"), width = 8, height = 10)
+          pdf(paste0("Figures/partial_corsig", cor.fdrthresh, "network.pdf"), width = 8, height = 10)
         }
         par(mfrow = c(1, 1))
         set.seed(netrandseed)
@@ -456,6 +443,9 @@ metabnet <-
     } else {
       goodfeats <- data_matrix
     }
+
+    # stays NULL if no target feature was found
+    targetedan_fdr <- NULL
 
     # ---- Network of the target features ----
 

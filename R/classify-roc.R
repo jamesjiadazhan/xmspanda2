@@ -4,7 +4,7 @@
 # curve is drawn for each number of features in rocfeatlist (1 = first feature, 2 = first two features ...),
 # otherwise one curve for all features of rocfeatlist together.
 # dataA, testset: features in rows, samples in columns; classlabels: classes in the first column.
-# Returns the coordinates of the last curve.
+# Returns the coordinates (only for two classes) and the AUC of the last curve.
 get_roc <-
   function(dataA, classlabels, classifier = "svm", kname = "radial", rocfeatlist = c(1, 2, 3, 4, 5), rocfeatincrement = TRUE,
            testset = NA, testclasslabels = NA, mainlabel = NA,
@@ -27,6 +27,11 @@ get_roc <-
     classlabels <- as.data.frame(classlabels)
     testclasslabels <- as.data.frame(testclasslabels)
     class_vec <- as.character(classlabels[, 1])
+    if (classifier %in% c("logitreg", "logit") && length(unique(class_vec)) != 2) {
+      stop("ROC curves with logistic regression need exactly two classes.")
+    }
+    # no coordinates of a curve for more than two classes
+    roc_res <- NULL
 
     # rows of the features to use, by default all features
     if (is_missing(rocfeatlist)) {
@@ -60,8 +65,8 @@ get_roc <-
       rocfeatlist <- rocfeatlist[-which(rocfeatlist > ncol(d2))]
     }
     testset <- if (has_mz_time) t(testset[, -c(1:2)]) else t(testset)
-    testset <- testset[, rocfeatlist]
-    d2 <- d2[, rocfeatlist]
+    testset <- testset[, rocfeatlist, drop = FALSE]
+    d2 <- d2[, rocfeatlist, drop = FALSE]
     d1 <- d1[rocfeatlist, ]
     mz_names <- if (has_mz_time) paste(d1$mz, d1$time, sep = "_") else mz_names[rocfeatlist]
 
@@ -70,6 +75,8 @@ get_roc <-
     if (use_logit) {
       class_vec <- as.numeric(as.factor(class_vec)) - 1
       testclasslabels <- as.numeric(as.factor(testclasslabels[, 1]))
+    } else {
+      testclasslabels <- as.character(testclasslabels[, 1])
     }
 
     # d3: table with the class in the first column and the features in the other columns
@@ -80,7 +87,7 @@ get_roc <-
     # ---- Colors, title and number of features ----
     if (is_missing(col_lab)) {
       if (length(rocfeatlist) > 1) {
-        col_lab <- palette(rainbow(length(rocfeatlist)))
+        col_lab <- rainbow(length(rocfeatlist))
       } else {
         col_lab <- c("blue")
       }
@@ -126,6 +133,17 @@ get_roc <-
       }
     }
 
+    # ROC curve (two classes) or only the AUC (more classes) of a support vector machine. The columns of the
+    # predicted probabilities are in the order of the training samples, so the second class is taken by its name.
+    svm_roc <- function(model, newdata, class_names) {
+      if (length(class_names) > 2) {
+        pred <- predict(model, newdata)
+        return(list(auc = multiclass_auc(testclasslabels, as.numeric(pred), levels = class_names)))
+      }
+      pred <- predict(model, newdata, probability = TRUE)
+      roc_curve(attributes(pred)$probabilities[, class_names[2]], testclasslabels)
+    }
+
     # Diagonal line (AUC = 0.5) and legend
     add_diagonal <- function() {
       x1 <- seq(0, 1, 0.01)
@@ -164,14 +182,8 @@ get_roc <-
           pred <- predict(model1, testset, type = "response")
           pred1 <- roc_curve(pred, testclasslabels)
         } else {
-          model1 <- svm(as.factor(d4$Class) ~ ., data = d4, type = "C", probability = TRUE, kernel = kname)
-          if (num_classes > 2) {
-            pred <- predict(model1, testset, probability = FALSE, decision.values = FALSE, type = "prob")
-            pred1 <- list(auc = multiclass_auc(testclasslabels, pred, levels = levels(as.factor(d4$Class))))
-          } else {
-            pred <- predict(model1, testset, probability = TRUE, decision.values = TRUE, type = "prob")
-            pred1 <- roc_curve(attributes(pred)$probabilities[, 2], testclasslabels)
-          }
+          model1 <- svm(as.factor(d4$Class) ~ ., data = d4, type = svm.type, probability = TRUE, kernel = kname)
+          pred1 <- svm_roc(model1, testset, levels(as.factor(d4$Class)))
         }
 
         # plots are only possible for two classes
@@ -185,15 +197,11 @@ get_roc <-
           }
         }
       }
-
-      if (num_classes == 2) {
-        add_diagonal()
-      }
     } else {
       # ---- One ROC curve for all features together ----
       d4 <- as.data.frame(d3)
       testset <- as.data.frame(testset)
-      testset <- testset[, which(colnames(testset) %in% colnames(d4))]
+      testset <- testset[, which(colnames(testset) %in% colnames(d4)), drop = FALSE]
       check_names(colnames(testset), colnames(d4))
 
       # train the model and predict the test set
@@ -202,18 +210,11 @@ get_roc <-
       if (use_logit) {
         testset <- as.data.frame(testset)
         model1 <- glm(d4$Class ~ ., data = d4, family = binomial)
-        pred <- predict(model1, testset)
-        pred1 <- list(auc = multiclass_auc(testclasslabels, as.numeric(pred)))
+        pred <- predict(model1, testset, type = "response")
+        pred1 <- roc_curve(pred, testclasslabels)
       } else {
         model1 <- svm(as.factor(d4$Class) ~ ., data = d4, type = svm.type, probability = TRUE, kernel = kname)
-        if (num_classes > 2) {
-          pred <- predict(model1, testset, probability = FALSE, decision.values = FALSE, type = "prob")
-          pred <- as.numeric(as.character(pred))
-          pred1 <- list(auc = multiclass_auc(testclasslabels, pred, levels = levels(as.factor(d4$Class))))
-        } else {
-          pred <- predict(model1, testset, probability = TRUE, decision.values = TRUE, type = "prob")
-          pred1 <- roc_curve(attributes(pred)$probabilities[, 2], testclasslabels)
-        }
+        pred1 <- svm_roc(model1, testset, levels(as.factor(d4$Class)))
       }
 
       # plots are only possible for two classes
@@ -231,7 +232,7 @@ get_roc <-
     if (newdevice == TRUE) {
       try(dev.off(), silent = TRUE)
     }
-    return(list("roc" = roc_res))
+    return(list("roc" = roc_res, "auc" = pred1$auc))
   }
 
 # Sensitivity, specificity and predictive values for all thresholds, and the area under the ROC curve.

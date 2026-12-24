@@ -389,7 +389,7 @@ additional_analysis_page <- fluidPage(
             )
           )
         ),
-        column(width = 6, selectInput(width = "350px", "study.design", "Select study design:", c("multiclass or one-way ANOVA" = "multiclass", "one-way ANOVA with repeat measures" = "onewayrepeat", "two-way ANOVA with repeat measures" = "twowayanovarepeat", "two-way ANOVA" = "twowayanova"))),
+        column(width = 6, selectInput(width = "350px", "study.design", "Select study design:", c("multiclass or one-way ANOVA" = "multiclass", "one-way ANOVA with repeat measures" = "onewayanovarepeat", "two-way ANOVA with repeat measures" = "twowayanovarepeat", "two-way ANOVA" = "twowayanova"))),
         column(width = 6, selectInput(width = "350px", "analysistype", "Analysis type:", c("Classification" = "classification", "Regression" = "regression"))),
         column(width = 6, selectInput(width = "350px", "normalization.method", "Select normalization methods (click in the box to select more options):", multiple = TRUE, c(
           "all(default)" = "all",
@@ -407,8 +407,8 @@ additional_analysis_page <- fluidPage(
           "Total ion intensity normalization" = "tic_norm",
           "cubicspline normalization" = "cubicspline_norm", "median absolute deviation normalization" = "mad_norm"
         ), selected = c("log2transform", "quantile_norm", "log2quantilenorm", "znormtransform", "mstus", "eigenms_norm"))),
-        column(width = 6, selectInput(width = "350px", "summary_na_replacement", "Choose an imputation method:", c("halffeaturemin", "knn", "randomforest", "zeros", "halfsamplemin", "halfdatamin", "none"))),
-        column(width = 6, numericInput(width = "350px", "log2.transform.constant", "Small constant to add for log2 transformation:", 1)),
+        column(width = 6, selectInput(width = "350px", "norm_summary_na_replacement", "Choose an imputation method:", c("halffeaturemin", "knn", "randomforest", "zeros", "halfsamplemin", "halfdatamin", "none"))),
+        column(width = 6, numericInput(width = "350px", "norm_log2.transform.constant", "Small constant to add for log2 transformation:", 1)),
         column(
           width = 6,
           style = "margin-top:24px",
@@ -420,20 +420,20 @@ additional_analysis_page <- fluidPage(
               style = "height:300px",
               column(width = 12, mainPanel(
                 width = 12, bsCollapsePanel("Replicate summarization",
-                  column(width = 6, numericInput(width = "350px", "numreplicate", "Number of technical replicates (1-10 limit):", 1, min = 1, max = 10)),
-                  column(width = 6, selectInput(width = "350px", "summarization_method", "Choose a replicate summarization method:", c("median", "mean"))),
-                  column(width = 6, radioButtons("use_summarizion", "Should the replicates be summarized?", inline = TRUE, c(True = "TRUE", False = "FALSE"), selected = "TRUE")),
-                  column(width = 6, numericInput(width = "350px", "summarization_ratio", "Maximum missing value ratio:", 0.3, min = 0, max = 1)),
-                  bsTooltip("summarization_ratio", "What propotion of replicates are allowed to have missing values during the averaging or median summarization step of each biological sample?", "bottom"),
+                  column(width = 6, numericInput(width = "350px", "norm_numreplicate", "Number of technical replicates (1-10 limit):", 1, min = 1, max = 10)),
+                  column(width = 6, selectInput(width = "350px", "norm_summarization_method", "Choose a replicate summarization method:", c("median", "mean"))),
+                  column(width = 6, radioButtons("norm_use_summarizion", "Should the replicates be summarized?", inline = TRUE, c(True = "TRUE", False = "FALSE"), selected = "TRUE")),
+                  column(width = 6, numericInput(width = "350px", "norm_summarization_ratio", "Maximum missing value ratio:", 0.3, min = 0, max = 1)),
+                  bsTooltip("norm_summarization_ratio", "What propotion of replicates are allowed to have missing values during the averaging or median summarization step of each biological sample?", "bottom"),
                   style = "primary"
                 ),
                 bsCollapsePanel("Filtering",
-                  column(width = 6, numericInput(width = "350px", "all_missing_thresh", "Minimum non-missing sample ratio:", 0.5, min = 0, max = 1)),
-                  bsTooltip("all_missing_thresh", "What propotion of total number of samples should have an intensity?", "bottom"),
-                  column(width = 6, numericInput(width = "350px", "rsd_filt_list", "Minimum overall variance:", 0, min = 0, max = 100)),
-                  bsTooltip("rsd_filt_list", "Minimum relative standard deviation across all samples", "bottom"),
-                  column(width = 6, numericInput(width = "350px", "group_missing_thresh", "Minimum non-missing sample ratio for group:", 0.8, min = 0, max = 1)),
-                  bsTooltip("group_missing_thresh", "Minimum propotion of samples in at least one group in which a non-missing signal value should be present", "bottom"),
+                  column(width = 6, numericInput(width = "350px", "norm_all_missing_thresh", "Minimum non-missing sample ratio:", 0.5, min = 0, max = 1)),
+                  bsTooltip("norm_all_missing_thresh", "What propotion of total number of samples should have an intensity?", "bottom"),
+                  column(width = 6, numericInput(width = "350px", "norm_rsd_filt_list", "Minimum overall variance:", 0, min = 0, max = 100)),
+                  bsTooltip("norm_rsd_filt_list", "Minimum relative standard deviation across all samples", "bottom"),
+                  column(width = 6, numericInput(width = "350px", "norm_group_missing_thresh", "Minimum non-missing sample ratio for group:", 0.8, min = 0, max = 1)),
+                  bsTooltip("norm_group_missing_thresh", "Minimum propotion of samples in at least one group in which a non-missing signal value should be present", "bottom"),
                   style = "primary"
                 ),
                 bsCollapsePanel("Correlation analysis",
@@ -574,7 +574,7 @@ additional_analysis_page <- fluidPage(
                   column(width = 12, tags$p(style = "font-weight:bold;font-size:16px;", "Parameters for step3:")),
                   column(
                     width = 12,
-                    column(width = 6, numericInput(width = "300px", "foldchange_thresh", "Fold Change Threshold (1-100 limit):", 2, min = 1, max = 100)),
+                    column(width = 6, numericInput(width = "300px", "foldchange_thresh", "Fold Change Threshold (1.1-100 limit):", 2, min = 1.1, max = 100)),
                     column(width = 6, numericInput(width = "300px", "minhit", "Minimum #metablites hitted in KEGG map:", 3, min = 1, max = 100))
                   ),
                   column(

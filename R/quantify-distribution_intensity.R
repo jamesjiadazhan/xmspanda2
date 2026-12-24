@@ -124,8 +124,8 @@ generate_distribution <-
           tmp_intensity_group <- as.numeric(targeted_table[ii, group_list])
           group_list <- group_list[!tmp_intensity_group == 0]
           tmp_intensity_group <- tmp_intensity_group[!tmp_intensity_group == 0]
-          # tmp_intensity_study still has the study samples of the last target
-          if (length(tmp_intensity_study) >= min_num_nonmissing) {
+          # groups with too few samples are not shown
+          if (length(tmp_intensity_group) >= min_num_nonmissing) {
             inten_group <- c(inten_group, tmp_intensity_group)
             label_group <- c(label_group, rep(group[jj], length(tmp_intensity_group)))
             name_group <- c(name_group, group_list)
@@ -170,7 +170,7 @@ generate_distribution <-
             plotdata,
             subtitle = feature_subtitle(targeted_table, ii),
             title = as.character(targeted_table[ii, "Chemical_name"]),
-            colors = point_colors, labels = point_labels
+            axis_name = "intensity", colors = point_colors, labels = point_labels
           )
         }
       }
@@ -246,7 +246,7 @@ draw_batch_distribution <- function(inten_study, batch_study, inten_qstd, batch_
     distribution_theme() +
     scale_colour_manual(
       name = "Category",
-      values = c("black" = "black", "red" = "red"), labels = c("Sample", "QSTD")
+      values = c("black" = "black", "red" = "red"), breaks = c("black", "red"), labels = c("Sample", "QSTD")
     ) +
     guides(fill = "none"))
 }
@@ -271,13 +271,13 @@ draw_overall_distribution <- function(plotdata_study, plotdata, subtitle, title,
     coord_flip() +
     labs(subtitle = subtitle, title = title) +
     distribution_theme() +
-    scale_colour_manual(name = "Category", values = colors, labels = labels) +
+    scale_colour_manual(name = "Category", values = colors, breaks = names(colors), labels = labels) +
     hidden_legends)
 }
 
 # One box per group. plotdata has the columns inten, group and col; it also has the column size if
 # some samples are highlighted.
-draw_group_distribution <- function(plotdata, subtitle, title, colors, labels) {
+draw_group_distribution <- function(plotdata, subtitle, title, axis_name, colors, labels) {
   if ("size" %in% colnames(plotdata)) {
     points <- geom_point(data = plotdata, aes(x = group, y = inten, fill = group, color = col, size = size))
     hidden_legends <- guides(fill = "none", size = "none")
@@ -290,11 +290,11 @@ draw_group_distribution <- function(plotdata, subtitle, title, colors, labels) {
     stat_boxplot(geom = "errorbar", width = 0.2) +
     geom_boxplot(data = plotdata, aes(x = group, y = inten, fill = group)) +
     points +
-    scale_y_continuous(name = "intensity") +
+    scale_y_continuous(name = axis_name) +
     scale_x_discrete(name = "") +
     coord_flip() +
     labs(subtitle = subtitle, title = title) +
     distribution_theme() +
-    scale_colour_manual(name = "Category", values = colors, labels = labels) +
+    scale_colour_manual(name = "Category", values = colors, breaks = names(colors), labels = labels) +
     hidden_legends)
 }

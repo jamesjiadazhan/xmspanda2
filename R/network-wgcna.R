@@ -99,7 +99,7 @@ do_wgcna <-
 
     # modules of the selected features
     if (!is_missing(sigfeats)) {
-      sub_colors_met <- colors_met[which(data_matrix_orig$mz %in% sigfeats$mz), ]
+      sub_colors_met <- colors_met[which(feature_id(data_matrix_orig) %in% feature_id(sigfeats)), ]
       write.table(sub_colors_met, file = "Tables/Sigfeature_modules.txt", sep = "\t", row.names = FALSE)
     }
 

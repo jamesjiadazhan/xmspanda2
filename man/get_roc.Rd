@@ -42,7 +42,8 @@ using only traning set or using both
 training and test set.
 }
 \value{
-PDF file with ROC plot
+List with the classifier results; \code{auc} is the area under the curve.
+The ROC curve is plotted (for two classes), as a file or in the current plot window.
 }
 \author{
 Karan Uppal

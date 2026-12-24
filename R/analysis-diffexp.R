@@ -409,7 +409,7 @@ diffexp <-
               }
 
               # box plots, bar plots and line plots
-              open_figure("Figures/Boxplots_aggregated_selectedfeats.png", device = "pdf")
+              open_figure("Figures/Boxplots_aggregated_selectedfeats.pdf", device = "pdf")
               ylab_text_2 <- case_when(
                 znormtransform == TRUE ~ "scale normalized",
                 quantile_norm == TRUE ~ "quantile normalized",

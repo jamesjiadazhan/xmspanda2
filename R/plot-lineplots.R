@@ -28,21 +28,13 @@ add_plot_title <- function(p, title, cex, x_size = 11 * cex) {
 
 # Replace the numbers of the groups (1, 2, ...) by their names
 numbers_to_names <- function(x, group_names) {
-  for (i in 1:length(group_names)) {
-    x[which(x == i)] <- group_names[i]
-  }
-  x
+  group_names[as.numeric(x)]
 }
 
-# Plot symbol of each group. NOTE: if `groups` is a factor, the result is NA (no symbols), because
-# the symbols are not levels of this factor. Kept as in the original package.
+# Plot symbol (number) of the group of each row. The symbols are repeated if there are more groups.
 get_group_shapes <- function(groups, shapes) {
-  group_names <- levels(factor(groups))
-  res <- groups
-  for (i in 1:length(group_names)) {
-    res[which(res == group_names[i])] <- shapes[i]
-  }
-  res
+  groups <- factor(groups)
+  rep_len(shapes, nlevels(groups))[as.numeric(groups)]
 }
 
 # One color per group; a single color is repeated
@@ -69,9 +61,6 @@ get_lineplots <-
            alphabetical.order = TRUE, output.format = "pdf",
            multiple.figures.perpanel = TRUE, sizeval = 1.5, plot.height = 8, plot.width = 8) {
     analysistype <- study.design
-
-    # width of the lines; the value of the argument is not used
-    sizeval <- 1.5
 
     if (length(lineplot.col.opt) == 1) {
       lineplot.col.opt <- get_hexcolors_for_palettes(color.palette = lineplot.col.opt, alpha.col = alphacol[1])
@@ -202,7 +191,6 @@ get_lineplots <-
           df.summary$x <- factor(df.summary$time)
 
           shape_vec1 <- get_group_shapes(df.summary$Class, shapes = c(0:2, 4:25))
-          shape_vec1 <- as.numeric(as.character(shape_vec1))
 
           # size of plots in Jupyter notebooks
           options(repr.plot.width = 3, repr.plot.height = 2)
@@ -321,7 +309,7 @@ get_lineplots <-
             "lower.limit.95%CI", "upper.limit.95%CI"
           )
 
-          df.summary$Class <- numbers_to_names(df.summary$Class, class_levels)
+          df.summary$Class <- factor(numbers_to_names(df.summary$Class, class_levels), levels = class_levels)
 
           # size of plots in Jupyter notebooks
           options(repr.plot.width = 3, repr.plot.height = 2)
@@ -339,8 +327,7 @@ get_lineplots <-
           # error bars
           if (pairedanalysis == FALSE) {
             plot_res <- plot_res +
-              geom_errorbar(aes(ymin = ymin, ymax = ymax), linewidth = 0.3, width = 0.1) +
-              scale_x_continuous(breaks = seq(1, length(class_levels)))
+              geom_errorbar(aes(ymin = ymin, ymax = ymax), linewidth = 0.3, width = 0.1)
           } else {
             plot_res <- plot_res + geom_errorbar(aes(ymin = ymin, ymax = ymax), width = 0.2, linewidth = sizeval)
           }
@@ -388,6 +375,5 @@ get_lineplots <-
     if (newdevice == TRUE) {
       try(dev.off(), silent = TRUE)
     }
-    try(dev.off(), silent = TRUE)
     return(plot_res)
   }

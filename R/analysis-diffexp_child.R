@@ -167,6 +167,12 @@ diffexp.child <-
       names_with_mz_time <- features$names_with_mz_time
     }
 
+    # Sort the features by mz and time. The result tables have this order, so row numbers mean the same
+    # feature in all tables.
+    row_order <- order(as.numeric(as.character(X[, 1])), as.numeric(as.character(X[, 2])))
+    X <- X[row_order, ]
+    names_with_mz_time <- names_with_mz_time[row_order, ]
+
     # TRUE if the feature table has a column with names; the result tables then have names
     # instead of mz and time
     has_names <- length(features$name_column) > 0
@@ -189,6 +195,8 @@ diffexp.child <-
     }
     classlabels[, 1] <- clean_names(classlabels[, 1])
 
+    pls_methods <- c("pls", "o1pls", "o2pls", "spls", "o1spls", "o2spls")
+
     if (analysismode == "regression") {
       # ---- Class labels: regression ----
       classlabels_orig <- classlabels
@@ -196,7 +204,7 @@ diffexp.child <-
       class_labels_levels <- c("A")
 
       # repeated measurements: the second column has the subject IDs
-      if (featselmethod %in% c("lmregrepeat", "spls", "pls", "o1pls") && pairedanalysis == TRUE) {
+      if (featselmethod %in% c("lmregrepeat", pls_methods) && pairedanalysis == TRUE) {
         colnames(classlabels) <- c("SampleID", "SubjectNum", "Response")
         samples <- split_samples(cbind(classlabels, Xmat), label = "^Response")
         Xmat <- samples$data
@@ -224,8 +232,10 @@ diffexp.child <-
         featselmethod %in% c("limma2way", "lm2wayanova", "spls2way") ~ "twoway",
         featselmethod %in% c("limma2wayrepeat", "lm2wayanovarepeat", "spls2wayrepeat") ~ "twowayrepeat",
         featselmethod %in% c("limma1wayrepeat", "lm1wayanovarepeat", "spls1wayrepeat", "lmregrepeat") ~ "onewayrepeat",
+        featselmethod %in% pls_methods && pairedanalysis == TRUE ~ "onewayrepeat",
         .default = "oneway"
       )
+      paired_pls <- featselmethod %in% pls_methods && pairedanalysis == TRUE
       if (analysistype %in% c("twowayrepeat", "onewayrepeat")) {
         pairedanalysis <- TRUE
       }
@@ -247,9 +257,8 @@ diffexp.child <-
       # - classlabels_sub: class labels without the sample IDs
       # - subject_inf: subject IDs of the repeated measurements
 
-      if (featselmethod %in% c(
-        "limma", "MARS", "RF", "pls", "o1pls", "o2pls", "lmreg",
-        "spls", "o1spls", "o2spls", "rfesvm", "pamr", "ttest", "wilcox", "lm1wayanova"
+      if (!paired_pls && featselmethod %in% c(
+        "limma", "MARS", "RF", "lmreg", pls_methods, "rfesvm", "pamr", "ttest", "wilcox", "lm1wayanova"
       )) {
         # one factor
         if (featselmethod != "lmreg" && ncol(classlabels) > 2 && pairedanalysis == FALSE) {
@@ -408,6 +417,9 @@ diffexp.child <-
     # one label per sample if there are replicates
     data_m <- data_matrix[, -c(1:2)]
     classlabels <- classlabels[seq(1, dim(classlabels)[1], num_replicates), ]
+    if (length(dim(classlabels_sub)) == 2) {
+      classlabels_sub <- classlabels_sub[seq(1, nrow(classlabels_sub), num_replicates), ]
+    }
     if (dim(classlabels)[2] == 2 && length(levels(as.factor(classlabels[, 2]))) == 2) {
       # ---- Balance the classes with synthetic samples (ROSE) ----
       if (balance.classes == TRUE) {
@@ -657,10 +669,13 @@ diffexp.child <-
       close_figure()
     }
 
+    # name of the PLS method without "s" (sparse), e.g. "o1spls" -> "o1pls"
+    pls_mode <- sub("spls", "pls", featselmethod)
+
     # PLS or sparse PLS model, with its plots
     run_plsda <- function(labels, sparse) {
       do_plsda(
-        X = data_m_fc, Y = labels, oscmode = featselmethod, numcomp = pls_ncomp, kfold = kfold, evalmethod = pred.eval.method,
+        X = data_m_fc, Y = labels, oscmode = pls_mode, numcomp = pls_ncomp, kfold = kfold, evalmethod = pred.eval.method,
         keepX = max_varsel, sparseselect = sparse, analysismode = analysismode, vip.thresh = if (sparse) 1 else pls_vip_thresh,
         sample.col.opt = sample.col.opt, sample.col.vec = col_vec, scoreplot_legend = scoreplot_legend, pairedanalysis = pairedanalysis,
         optselect = optselect, class_labels_levels_main = class_labels_levels_main, legendlocation = legendlocation,
@@ -682,7 +697,7 @@ diffexp.child <-
           print(paste0("PLSDA permutation number: ", x))
         }
         model <- do_plsda_rand(
-          X = data_m_fc, Y = labels[sample(x = seq(1, dim(labels)[1]), size = dim(labels)[1]), ], oscmode = featselmethod,
+          X = data_m_fc, Y = labels[sample(x = seq(1, dim(labels)[1]), size = dim(labels)[1]), ], oscmode = pls_mode,
           numcomp = opt_comp, kfold = kfold, evalmethod = pred.eval.method, keepX = max_varsel, sparseselect = sparse,
           analysismode = analysismode, sample.col.vec = col_vec, scoreplot_legend = scoreplot_legend, pairedanalysis = pairedanalysis,
           optselect = FALSE, class_labels_levels_main = class_labels_levels_main, legendlocation = legendlocation, plotindiv = FALSE,
@@ -698,11 +713,12 @@ diffexp.child <-
     # Table with p-values, comparisons between the groups and intensities of all features
     write_posthoc_table <- function(statistics, statistic_names, file) {
       if (has_names) {
-        table <- as.data.frame(cbind(statistics, data_m_fc_with_names, data_m_fc_withfeats[, -c(1:2)]))
+        feature_table <- cbind(data_m_fc_with_names, data_m_fc_withfeats[, -c(1:2)])
       } else {
-        table <- cbind(statistics, data_m_fc_withfeats)
+        feature_table <- data_m_fc_withfeats
       }
-      colnames(table) <- as.character(c(statistic_names, colnames(data_m_fc_withfeats)))
+      table <- as.data.frame(cbind(statistics, feature_table))
+      colnames(table) <- as.character(c(statistic_names, colnames(feature_table)))
       write_named_table(table, file, has_names)
     }
 
@@ -772,7 +788,7 @@ diffexp.child <-
       # names of the features that are left
       if (!is_missing(names_with_mz_time)) {
         data_m_fc_with_names <- merge(names_with_mz_time, data_m_fc_withfeats, by = c("mz", "time"))
-        data_m_fc_with_names <- data_m_fc_with_names[match(data_m_fc_withfeats$mz, data_m_fc_with_names$mz), ]
+        data_m_fc_with_names <- data_m_fc_with_names[match(feature_id(data_m_fc_withfeats), feature_id(data_m_fc_with_names)), ]
       }
 
       # ---- Plots before feature selection: intensities, outliers and PCA ----
@@ -901,11 +917,12 @@ diffexp.child <-
           run_rfe <- if (length(class_labels_levels) < 3) diffexpsvmrfe else diffexpsvmrfemulticlass
           rfesvmres <- run_rfe(x = t(data_m_fc), y = svm_classlabels, svmkernel = svm_kernel)
           featureRankedList <- rfesvmres$featureRankedList
-          featureWeights <- rfesvmres$featureWeights
+          featureWeights <- as.numeric(rfesvmres$featureWeights)
           rank_vec <- seq(1, dim(data_m_fc_withfeats)[1])
           goodip <- featureRankedList[1:max_varsel]
           sel.diffdrthresh <- rank_vec %in% goodip
-          rank_vec <- sort(featureRankedList, index.return = TRUE)$ix
+          # place of every feature in the ranking (1 = eliminated last)
+          rank_vec <- order(featureRankedList)
           data_limma_fdrall_withfeats <- cbind(featureWeights, data_m_fc_withfeats)
         }
 
@@ -1122,15 +1139,15 @@ diffexp.child <-
 
           # sparse PLS selects a fixed number of features (max_varsel); o1/o2: with orthogonal signal correction
           is_sparse <- featselmethod %in% c("spls", "o1spls", "o2spls")
-          if (featselmethod %in% c("o1spls", "o2spls")) {
-            featselmethod <- sub("spls", "pls", featselmethod)
-          }
 
-          # repeated measurements: the subject IDs are the first column of the labels
-          if (pairedanalysis == TRUE) {
-            pls_labels <- if (is_sparse) classlabels_sub else cbind(classlabels_sub[, 2], classlabels)
+          # Repeated measurements: the subject IDs are the first column of the labels. In a sparse
+          # regression model they are the second column, after the sample IDs.
+          pls_labels <- if (pairedanalysis == FALSE) {
+            classlabels
+          } else if (is_sparse || analysismode == "classification") {
+            classlabels_sub
           } else {
-            pls_labels <- classlabels
+            cbind(classlabels_sub[, 2], classlabels)
           }
 
           if (is_sparse) {
@@ -1143,11 +1160,9 @@ diffexp.child <-
           }
           opt_comp <- plsres1$opt_comp
 
-          # permutation test (not for PLS with repeated measurements)
-          if (!is_missing(pls.permut.count) && (is_sparse || pairedanalysis == FALSE)) {
-            if (pls.permut.count > 0) {
-              rand_pls_sel <- permute_plsda(pls_labels, sparse = is_sparse)
-            }
+          # permutation test
+          if (!is_missing(pls.permut.count) && pls.permut.count > 0) {
+            rand_pls_sel <- permute_plsda(pls_labels, sparse = is_sparse)
           }
           if (is_sparse) {
             pls_vip_thresh <- 0
@@ -1159,7 +1174,7 @@ diffexp.child <-
           if (!is_missing(pls.permut.count) && pls.permut.count > 0) {
             # how often was each feature selected with shuffled class labels?
             rand_pls_sel <- as.data.frame(t(as.data.frame(rand_pls_sel)))
-            if (featselmethod == "spls") {
+            if (is_sparse) {
               rand_pls_sel[rand_pls_sel != 0] <- 1
             } else {
               rand_pls_sel[rand_pls_sel < pls_vip_thresh] <- 0
@@ -1178,7 +1193,7 @@ diffexp.child <-
           # one value per feature: maximum (or mean) of the VIP scores of the components.
           # Sparse PLS uses the absolute loadings; all features with a loading other than 0 are selected.
           max_comp_sel <- min(max_comp_sel, opt_comp)
-          use_loadings <- featselmethod == "spls"
+          use_loadings <- is_sparse
           pls_vip <- if (use_loadings) abs(plsres1$vip_res) else plsres1$vip_res
           if (opt_comp > 1) {
             if (max_comp_sel > 1) {
@@ -1502,7 +1517,7 @@ diffexp.child <-
               draw_volcano_plot("Figures/VolcanoPlot.png", "-logp",
                 yvec = logp, ythresh = ythresh, up_or_down = zvec, ylab = "-log10(p-value)", y2thresh = y2thresh
               )
-            } else if (featselmethod %in% c("pls", "o1pls", "spls", "o1spls")) {
+            } else if (featselmethod %in% pls_methods) {
               yvec_val <- data_limma_fdrall_withfeats[, 1]
 
               # features that were also selected with shuffled class labels
@@ -1511,7 +1526,7 @@ diffexp.child <-
                 vip_res <- as.data.frame(vip_res)
                 bad.feature.index <- which(vip_res$rand_pls_sel_prob >= pvalue.thresh | vip_res$rand_pls_sel_fdr >= fdrthresh)
               }
-              if (featselmethod %in% c("pls", "o1pls")) {
+              if (!is_sparse) {
                 draw_manhattan_plots("VIP", "above the dashed horizontal line",
                   yvec = yvec_val, ythresh = pls_vip_thresh, yincrement = 0.5, ylab = "VIP", bad.feature.index = bad.feature.index
                 )
@@ -1559,7 +1574,8 @@ diffexp.child <-
           # feature names as row names
           if (!is_missing(names_with_mz_time)) {
             data_m_fc_withfeats_A1 <- merge(names_with_mz_time, data_m_fc_withfeats, by = c("mz", "time"))
-            rownames(data_m_fc_withfeats) <- as.character(data_m_fc_withfeats_A1$Name)
+            same_order <- match(feature_id(data_m_fc_withfeats), feature_id(data_m_fc_withfeats_A1))
+            rownames(data_m_fc_withfeats) <- as.character(data_m_fc_withfeats_A1$Name[same_order])
           } else {
             rownames(data_m_fc_withfeats) <- as.character(paste(data_m_fc_withfeats[, 1], data_m_fc_withfeats[, 2], sep = "_"))
           }
@@ -1614,11 +1630,11 @@ diffexp.child <-
               draw_manhattan_plots("-logp", "above the dashed horizontal line",
                 yvec = logp, ythresh = min(logp[goodip], na.rm = TRUE), yincrement = 1, ylab = "-logP", y2thresh = (-1) * log10(pvalue.thresh)
               )
-            } else if (featselmethod %in% c("pls", "o1pls")) {
+            } else if (featselmethod %in% c("pls", "o1pls", "o2pls")) {
               draw_manhattan_plots("VIP", "above the dashed horizontal line",
                 yvec = data_limma_fdrall_withfeats[, 1], ythresh = pls_vip_thresh, yincrement = 0.5, ylab = "VIP"
               )
-            } else if (featselmethod %in% c("spls", "o1spls")) {
+            } else if (featselmethod %in% c("spls", "o1spls", "o2spls")) {
               draw_manhattan_plots("|loading|", "with non-zero loadings",
                 yvec = data_limma_fdrall_withfeats[, 1], ythresh = 0, yincrement = 0.1, ylab = "Loading"
               )
@@ -1651,7 +1667,7 @@ diffexp.child <-
           }
           if (!is_missing(names_with_mz_time)) {
             goodfeats_with_names <- merge(names_with_mz_time, goodfeats, by = c("mz", "time"))
-            goodfeats_with_names <- goodfeats_with_names[match(goodfeats$mz, goodfeats_with_names$mz), ]
+            goodfeats_with_names <- goodfeats_with_names[match(feature_id(goodfeats), feature_id(goodfeats_with_names)), ]
             goodfeats_name <- goodfeats_with_names$Name
           } else {
             goodfeats_name <- as.character(paste(goodfeats[, 1], goodfeats[, 2], sep = "_"))
@@ -1755,8 +1771,7 @@ diffexp.child <-
         # rank of the features by their importance (1 = best for p-values)
         if (analysismode == "classification") {
           diffexp_rank <- case_when(
-            featselmethod == "pamr" ~ rank_vec,
-            featselmethod == "rfesvm" ~ rank(abs(data_limma_fdrall_withfeats[, 2])),
+            featselmethod %in% c("pamr", "rfesvm") ~ rank_vec,
             featselmethod == "MARS" ~ rank((-1) * data_limma_fdrall_withfeats[, 2]),
             .default = rank(data_limma_fdrall_withfeats[, 2])
           )
@@ -1804,7 +1819,8 @@ diffexp.child <-
         write_named_table(allmetabs_res_withnames, paste0("Tables/", results_label, "results_allfeatures.txt"), has_names)
 
         if (analysismode == "regression" || length(goodip) >= 1) {
-          goodfeats <- as.data.frame(allmetabs_res_withnames[goodip, ])
+          selected_rows <- match(feature_id(data_m_fc_withfeats[goodip, ]), feature_id(allmetabs_res_withnames))
+          goodfeats <- as.data.frame(allmetabs_res_withnames[selected_rows, ])
           goodfeats_allfields <- goodfeats
           selected_label <- if (logistic_reg || poisson_reg) results_label else featselmethod
           write.table(goodfeats, file = paste0(selected_label, "results_selectedfeatures.txt"), sep = "\t", row.names = FALSE)
@@ -1818,7 +1834,7 @@ diffexp.child <-
           if (analysismode == "regression") {
             try(dev.off(), silent = TRUE)
           }
-          if (analysismode == "classification" || featselmethod %in% c("lmreg", "pls", "spls", "o1pls", "RF", "MARS")) {
+          if (analysismode == "classification" || featselmethod %in% c("lmreg", pls_methods, "RF", "MARS")) {
             goodfeats <- goodfeats[order(goodfeats$diffexp_rank, decreasing = FALSE), ]
           }
           goodfeats_name <- goodfeats$Name
@@ -2253,7 +2269,7 @@ diffexp.child <-
           setwd(output_dir)
           data_m_fc_withfeats <- as.data.frame(data_m_fc_withfeats)
           goodfeats <- as.data.frame(goodfeats)
-          sigfeats_index <- which(data_m_fc_withfeats$mz %in% goodfeats$mz)
+          sigfeats_index <- which(feature_id(data_m_fc_withfeats) %in% feature_id(goodfeats))
           if (networktype == "complete") {
             mwan_fdr <- try(do_cor(data_matrix,
               subindex = sigfeats_index, targetindex = NA, outloc = output_dir, networkscope = "global", cor.method, abs.cor.thresh, cor.fdrthresh,

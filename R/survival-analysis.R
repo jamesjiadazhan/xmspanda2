@@ -14,7 +14,9 @@ get_survivalanalysis <-
     # one row per sample: sample ID (SID), then the features
     Xmat1 <- cbind(colnames(Xmat[, -c(1)]), t(Xmat[, -c(1)]))
     Xmat1 <- as.data.frame(Xmat1)
-    colnames(Xmat1)[1] <- "SID"
+    # names of the features (first column of Xmat); names that are not unique get a number
+    names_ymat <- c("SID", "time", "status", colnames(Ymat)[-c(1:3)])
+    colnames(Xmat1) <- c("SID", make.unique(c(names_ymat, as.character(Xmat[, 1])))[-seq_along(names_ymat)])
 
     # t() made text of the intensities; convert them back to numbers. Features without any number stay categories
     Xmat1[, -c(1)] <- lapply(Xmat1[, -c(1), drop = FALSE], function(x) {
@@ -58,7 +60,7 @@ get_survivalanalysis <-
     }
     if (KMplot == TRUE) {
       fit <- coxph(Surv(time, status) ~ ., data = sdata1[, -c(1)])
-      if (length(grep(colnames(sdata1), pattern = GroupBy.variable)) > 0) {
+      if (GroupBy.variable %in% colnames(sdata1)) {
         # one curve for each value of the grouping variable
         p <- get_survplot_adjustedcurve(fit,
           data = sdata1, variable = GroupBy.variable, L_ratio_test = FALSE, waldtest = FALSE,
@@ -90,7 +92,7 @@ get_survivalanalysis <-
       colnames(sdata_temp)[colnames(sdata_temp) == "intensity"] <- colnames(sdata1)[j]
 
       # curves for each group if the grouping variable is in Ymat, otherwise one curve for all samples
-      if (length(grep(colnames(Ymat), pattern = GroupBy.variable)) > 0) {
+      if (GroupBy.variable %in% colnames(Ymat)) {
         KM.method <- "conditional"
         title_text <- "Forest plot for variable: "
       } else {

@@ -192,8 +192,12 @@ find.Overlapping.mzs <-
       }
       commat <- as.data.frame(commat)
 
-      # keep only the first match of each feature, first for table A, then for table B
-      if (use.best.match == TRUE) {
+      # keep only the nearest match of each feature, first for table A, then for table B
+      if (use.best.match == TRUE && nrow(commat) > 0) {
+        mz_distance <- abs(commat$mz.data.A - commat$mz.data.B)
+        time_distance <- if (is_missing(time.thresh)) rep(0, nrow(commat)) else commat$time.difference
+        commat <- commat[order(mz_distance, time_distance), ]
+
         dup_index_A <- which(duplicated(commat$index.A))
         if (length(dup_index_A) > 0) {
           commat <- commat[-dup_index_A, ]
@@ -203,6 +207,7 @@ find.Overlapping.mzs <-
         if (length(dup_index_B) > 0) {
           commat <- commat[-dup_index_B, ]
         }
+        commat <- commat[order(commat$index.A), ]
       }
     }
 
@@ -253,19 +258,16 @@ getVenn <-
     rm(dataA)
     rm(dataB)
 
-    # compare each table with itself and keep the features without a match
+    # keep only the features that do not match another feature of the same table
     if (use.unique.mz == TRUE) {
-      data_a <- find.Unique.mzs(
-        dataA = data_a, dataB = data_a, mz.thresh = mz.thresh,
-        time.thresh = time.thresh, alignment.tool = alignment.tool
-      )
-      data_a <- data_a$uniqueA
-
-      data_b <- find.Unique.mzs(
-        dataA = data_b, dataB = data_b, mz.thresh = mz.thresh,
-        time.thresh = time.thresh, alignment.tool = alignment.tool
-      )
-      data_b <- data_b$uniqueA
+      remove_ambiguous <- function(tab) {
+        tab <- unique(tab)
+        pairs <- find.Overlapping.mzs(tab, tab, mz.thresh, time.thresh, alignment.tool)
+        ambiguous <- unique(pairs$index.A[pairs$index.A != pairs$index.B])
+        if (length(ambiguous) > 0) tab[-ambiguous, ] else tab
+      }
+      data_a <- remove_ambiguous(data_a)
+      data_b <- remove_ambiguous(data_b)
     }
 
     # ---- Common and unique features ----
@@ -314,8 +316,6 @@ getVenn <-
       commonA <- {}
       commonB <- {}
     }
-    num_commonA <- num_common
-    num_commonB <- num_common
     num_uniqueA <- dim(uniqueA)[1]
     num_uniqueB <- dim(uniqueB)[1]
 
@@ -323,22 +323,9 @@ getVenn <-
 
     # vennCounts() needs a table with the members of both sets. Labels are used instead of the
     # features: x_ = common, y_ = only in A, z_ = only in B
-    g1 <- c(seq(1, (num_commonA + num_uniqueA)))
-    g2 <- c(seq(1, (num_commonB + num_uniqueB)))
-
-    g1[1:num_commonA] <- paste0("x_", g1[1:num_commonA])
-    g2[1:num_commonB] <- paste0("x_", g2[1:num_commonB])
-
-    if (num_uniqueA > 0) {
-      only_a <- (num_commonA + 1):(num_commonA + num_uniqueA)
-      g1[only_a] <- paste0("y_", g1[only_a])
-    }
-    if (num_uniqueA > 0) {
-      only_b <- (num_commonB + 1):(num_commonB + num_uniqueB)
-      g2[only_b] <- paste0("z_", g2[only_b])
-    }
-    set1 <- as.character(g1)
-    set2 <- as.character(g2)
+    labels <- function(letter, n) if (n > 0) paste0(letter, "_", seq_len(n))
+    set1 <- c(labels("x", num_common), labels("y", num_uniqueA))
+    set2 <- c(labels("x", num_common), labels("z", num_uniqueB))
     universe <- sort(unique(c(set1, set2)))
 
     # 1 if the label is in the set, otherwise 0

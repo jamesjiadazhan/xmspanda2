@@ -215,7 +215,7 @@ get_barplots <-
 
         barCenters <- barplot(tabbedMeans,
           beside = TRUE, ylab = ylabel, xlab = "", main = mzlabel_cur, col = barplot.col.opt1,
-          las = 1, names.arg = NULL, xpd = FALSE, border = "black", ylim = ylim
+          las = 1, names.arg = colnames(tabbedMeans), xpd = FALSE, border = "black", ylim = ylim
         )
 
         # the vertical lines are always drawn, the ends of the error bars only on request
@@ -225,7 +225,7 @@ get_barplots <-
         }
 
         legend(par("usr")[2], par("usr")[4],
-          bty = "n", xpd = NA, unique(color_factor), col = group_colors,
+          bty = "n", xpd = NA, rownames(tabbedMeans), col = group_colors,
           pch = rep(19, length(group_colors)), pt.cex = 0.6, title = "", cex = 0.8
         )
       })
@@ -293,10 +293,7 @@ get_individualsampleplots <-
     }
 
     lapply(2:dim(mtcars)[2], function(i) {
-      myData <- as.numeric(as.character(mtcars[, i]))
-      myData <- cbind(mtcars$Class, myData)
-      colnames(myData) <- c("Class", "Intensity")
-      myData <- as.data.frame(myData)
+      myData <- data.frame(Class = mtcars$Class, Intensity = as.numeric(as.character(mtcars[, i])))
       myData <- myData[order(myData$Class), ]
 
       mzlabel_cur <- get_barplot_title(name, mzlabels, timelabels, i - 1)

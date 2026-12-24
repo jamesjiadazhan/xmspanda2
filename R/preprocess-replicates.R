@@ -15,13 +15,13 @@ getSumreplicates <-
       curdata <- curdata[, -c(1:col_end)]
     }
 
-    cl <- start_workers(numcluster)
-
     numsamp <- dim(curdata)[2]
 
     if (numsamp %% numreplicates > 0) {
       stop("Not all samples have replicates or the numreplicates value is not correct.")
     }
+
+    cl <- start_workers(numcluster)
 
     # ---- Summarize the replicates ----
 
@@ -62,15 +62,12 @@ getSumreplicates <-
         replace(final_set, which(is.na(final_set)), min(final_set, na.rm = TRUE) * 0.5),
       summary.na.replacement == "halffeaturemin" ~ t(apply(final_set, 1, fill_half_minimum)),
       summary.na.replacement == "knn" ~ impute_knn(final_set),
-      summary.na.replacement == "randomforest" ~ t(RFimpute(t(final_set))$ximp),
-      summary.na.replacement == "QRILC" ~ as.data.frame(t(bind_results(QRILCimpute(final_set)))),
+      summary.na.replacement == "featuremean" ~ t(apply(final_set, 1, fill_mean)),
+      summary.na.replacement == "bpca" ~ impute_bpca(final_set),
+      summary.na.replacement == "randomforest" ~ impute_random_forest(final_set),
+      summary.na.replacement == "QRILC" ~ impute_qrilc(final_set),
       .default = final_set
     )
-
-    # QRILC can give negative values
-    if (summary.na.replacement == "QRILC" && length(which(final_set < 0)) > 0) {
-      final_set <- replace(as.matrix(final_set), which(final_set < 0), 0)
-    }
 
     final_set <- as.data.frame(final_set)
     return(final_set)

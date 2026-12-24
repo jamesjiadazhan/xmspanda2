@@ -89,6 +89,62 @@ Scripts for xmsPANDA work after replacing `library(xmsPANDA)` with `library(xmsp
 
 ## Changes
 
+### 2.2.0
+
+This version fixes the bugs that were still left from xmsPANDA 1.3.2. **Please run your analyses again if your feature table is not sorted by m/z, if it has features with the same m/z and different retention times, or if you used one of the functions or settings in the first list.**
+
+- **Fixed: `diffexp()` and `diffexp.lite()` reported wrong features as selected if the feature table was not sorted by m/z.** The results were sorted by m/z, but the selected features were then taken by their row numbers in the unsorted table. This changed the table of selected features (`..._selectedfeatures.txt`, `diffexp_metabs`) and everything made from it: box plots, line plots, PCA, ROC curves, accuracy, and the combined results of several methods. The table with all features (`..._allfeatures.txt`) had the correct p-values. In the example data, the limma "selected" features had p-values up to 0.98. Tables that are sorted by m/z and retention time are not affected.
+- **Fixed: `diffexp()` and `diffexp.lite()` removed features with the same m/z.** If several features had the same m/z but different retention times (for example isomers), only the first one was analyzed. The others were removed as "duplicates", with a message only in the log file. This applies to all methods. In the example data, 12 of 120 features were lost. Now all of them are analyzed. Tables without repeated m/z values are not affected.
+
+**Results that change**
+
+- **SVM-RFE** (`featselmethod = "rfesvm"`): the rank of the features (`diffexp_rank`) was not the rank of the method. This changes the order of the features in the results and plots. The feature weights are now in the result table.
+- **MARS** (`featselmethod = "MARS"`): the model with the largest cross-validation error (GCV) was used. Now it is the model with the smallest error.
+- **Missing values**: `"randomforest"` and `"QRILC"` did not replace missing values in data without replicates, and `"featuremean"` was ignored in some cases.
+- **`o1spls` and `o2spls`** (sparse orthogonal PLS): features were selected by the VIP rules of the non-sparse method. Now the features with a loading that is not zero are selected.
+- **PLS with repeated measurements**: the permutation test was skipped without a message. `plsrepeat` and `splsrepeat` now also work for groups, not only for a numeric outcome.
+- **Classification accuracy with PLS** (`get_classification.accuracy()`): predictions always used one component. Now the chosen number of components is used. The confidence interval of the AUC in the plot title is also correct now, and `svm.type`, `opt_comp`, `plotroc` and `match_class_dist = FALSE` work.
+- **`get_roc()`**: the class probabilities of the support vector machine could belong to the wrong class. Logistic regression with all features together works now. More than two classes give the AUC without a plot (logistic regression: a clear error message).
+- **Stable feature selection** (`nefs()`, `diffexp.biomarkers1()`): regression and Boruta also added the best PLS features, the orthogonal correction was made only for the first training set, and regression lost two samples.
+- **Correlation networks** (`do_cor()`, used by `diffexp()` with `globalcor = TRUE`, and `metabnet()`): features with, for example, the correlations +0.5 and -0.5 were lost because the sum is zero. With target features, the wrong rows could be left out.
+- **Partial correlations** (`networktype = "GGM"`) with `cor.fdrthresh = NA`: no edges were found. Now all edges with p ≤ 0.05 are used.
+- **`get_fcs()`**: the p-value of the Z score was calculated from another statistic.
+- **`quant()`**: fold changes were matched by row number. Now they are matched by m/z and retention time. The tests in the group plots used the last target instead of the plotted one, and the samples in `targetID` are now marked in the concentration plots.
+- **Matching of features** (`find.Overlapping.mzs()`, `getVenn()`): `use.best.match = TRUE` kept the first match instead of the nearest one, and `use.unique.mz = TRUE` removed all features.
+- **`runlmreg()`**: the file with the selected features had all features, and the names of the p-value and FDR columns were exchanged. `poisson_reg = TRUE` was ignored.
+- **`plsda_cv()`** with `errortype = "AUC"`, and **`diffexplmtwowayanova()`** (reference group of the plots) are corrected.
+
+**Settings that stopped with an error or were ignored**
+
+- Mixed models: the default `modeltype` of `diffexplmonewayanovarepeat()`, and the `nlme` versions.
+- `get_kegg_compounds()` for all databases except `"brite"`. In `draw_keggmap()`, compounds with the same fold change were lost.
+- `get_hca()` with `input.type = "correlation"`, `get_lineplots()` with one factor, PCA plots with one color, tables with one selected feature in `do_cor()`, and `plot_graph()` with `graphmethod = "BAM"`.
+- `nefs()` and `diffexp.biomarkers1()` with more than two classes, `feat.sel.methods = NA`, the methods `rferadial` and `poissonreg`, or your own test set or selected features.
+- `get_scatter_plots()` with an input file, and `diffrank_eval()` with feature names.
+- An unknown method in `outlier_detect()` gives an error message. Before, all samples were outliers.
+
+**Plots and files**
+
+- Line and PCA plots: symbols of some groups were missing, and groups with numbers as names could be mixed up. `get_lineplots()` no longer closes the plot window or file of the user.
+- Bar plots: group names on the x axis were missing for two factors. Individual sample plots: the limits of the y axis could be wrong.
+- `get_pca()`: colors could be wrong if a group name has the word "Class".
+- `plot.pairwise.correlation()` exchanged png and pdf. The correlation plots of replicates now also work for one factor.
+- Headers of the ANOVA tables were shifted if the feature table has names.
+- Files with a wrong ending have new names: `heatmap.png` (was `heatmap.jpeg`), `Boxplots_aggregated_selectedfeats.pdf` (was `.png`), `partial_corsig...network.pdf` (was `.tiff`), and `groupwise_concentration_distribution.pdf` (was named "intensity").
+
+**Shiny apps**
+
+- Legend size -1, the PCA page with repeated measurements, and the aggregation method "None" work now. The study design on the PCA page was ignored.
+- The page that compares normalization methods ignored its own settings for replicates and filters.
+- The fold change limit for the KEGG maps was ignored.
+- Many smaller corrections of alerts and visible settings.
+
+**Known limits, not changed**
+
+- `get_hca()`: `show.silhouette` has no effect.
+- `getVenn()` leaves out features that have the same m/z as a common feature but another retention time. They are not counted as unique.
+- With technical replicates and an imputation method other than `"zeros"`, `"bpca"` or `"featuremean"`, missing values are replaced before the filter for missing values. `all.missing.thresh` and `group.missing.thresh` then have no effect.
+
 ### 2.1.0
 
 This version fixes bugs that xmsPANDA 1.3.2 also has. **Please run the analysis again if you used one of these functions with xmsPANDA or with an earlier version of xmspanda2.**

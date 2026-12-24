@@ -67,92 +67,83 @@ get_biorep.cor.plots <-
       "intra-group heterogeneity."
     ), cex = 0.9, font = 2)
 
-    # The colors are not used here, but the call has to stay: with more than 28 groups, the "journal"
-    # palette draws random numbers, and later random numbers would change.
-    if (!is_missing(lineplot.col.opt)) {
-      palette_colors(lineplot.col.opt,
-        n_colors = length(levels(as.factor(classlabels_orig[, 2]))), alphacol = alphacol, custom = "ramp",
-        n_groups = length(levels(as.factor(classgroup)))
-      )
-    }
-
-    # NOTE: nothing is plotted for class labels with only one factor (two columns); in this case the
-    # pdf file is not closed. Kept as in the original package.
     if (dim(data_m)[1] >= 1) {
-      if (dim(classlabels_orig)[2] > 2) {
-        # ---- Correlation between the samples ----
+      # only one factor: use it as second factor, without panels
+      two_factors <- dim(classlabels_orig)[2] > 2
+      second_factor <- classlabels_orig[, if (two_factors) 3 else 2]
 
-        # one row per sample: group, factor 1, factor 2, and the intensities of all features
-        myData <- cbind(
-          classgroup, as.data.frame(classlabels_orig[, 2]), as.data.frame(classlabels_orig[, 3]),
-          t(data_m)
-        )
-        myData <- as.data.frame(myData)
+      # ---- Correlation between the samples ----
 
-        if (alphabetical.order == FALSE) {
-          myData[, 2] <- factor_in_order(myData[, 2])
-          myData[, 3] <- factor_in_order(myData[, 3])
-        }
+      # one row per sample: group, factor 1, factor 2, and the intensities of all features
+      myData <- cbind(
+        classgroup, as.data.frame(classlabels_orig[, 2]), as.data.frame(second_factor),
+        t(data_m)
+      )
+      myData <- as.data.frame(myData)
 
-        # the correlation of a sample with itself is not used
-        c1 <- cor(t(myData[, -c(1:3)]), use = "pairwise.complete.obs")
-        diag(c1) <- NA
-
-        # ---- Mean correlation in each group ----
-
-        levels_groups <- levels(as.factor(myData[, 1]))
-        myData_sum_cor <- lapply(levels_groups, function(g) {
-          samples <- which(myData[, 1] == g)
-          x <- as.numeric(as.character(c1[samples, samples]))
-
-          se_val <- round(sd(x, na.rm = TRUE) / sqrt(length(x)), 2)
-          mean_val <- round(mean(x, na.rm = TRUE), 2)
-          upper.conf.limit <- mean_val + 1.96 * se_val
-          lower.conf.limit <- mean_val - 1.96 * se_val
-
-          # table with one row; the names of the vector become the column names
-          y <- as.data.frame(c(
-            group = g, mean.Pearson.cor = mean_val,
-            sd.Pearson.cor = round(sd(x, na.rm = TRUE), 2), n = length(samples), se.Pearson.cor = se_val,
-            lower.conf.limit = lower.conf.limit,
-            upper.conf.limit = upper.conf.limit,
-            width.conf.interval = round(upper.conf.limit - lower.conf.limit, 2)
-          ))
-          colnames(y) <- NULL
-          return(t(y))
-        })
-        myData_sum_cor <- as.data.frame(bind_results(myData_sum_cor))
-        write.table(myData_sum_cor, file = "myData_sum_cor.txt", sep = "\t")
-
-        # numbers for the plot (all columns of the table are text)
-        for (column in c("mean.Pearson.cor", "lower.conf.limit", "upper.conf.limit")) {
-          myData_sum_cor[[column]] <- as.numeric(as.character(myData_sum_cor[[column]]))
-        }
-
-        # split the name of the group, e.g. "A:B", into "A" (group_num) and "B" (Factor2)
-        group_num <- gsub(myData_sum_cor$group, pattern = ":[a-z|A-Z|0-9|_|-]*", replacement = "")
-        myData_sum_cor <- cbind(myData_sum_cor, group_num)
-        Factor2 <- gsub(myData_sum_cor$group, pattern = "[a-z|A-Z|0-9|-|_]*:", replacement = "")
-        myData_sum_cor <- cbind(myData_sum_cor, Factor2)
-
-        # ---- Plot: one panel per level of factor 1 ----
-
-        plot_sample_cor <- ggplot(myData_sum_cor, aes(y = mean.Pearson.cor, x = Factor2, color = Factor2)) +
-          geom_point() +
-          facet_wrap(~group_num, scales = "free_x") +
-          geom_errorbar(aes(ymin = lower.conf.limit, ymax = upper.conf.limit)) +
-          theme_axis_lines(cex.plots, line_width = 1) +
-          theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
-          scale_y_continuous(
-            name = "mean Pearson correlation\nbetween biological replicates in each group",
-            breaks = pretty_axis_breaks(10)
-          )
-
-        print(plot_sample_cor)
-        if (newdevice == TRUE) {
-          try(dev.off())
-        }
+      if (alphabetical.order == FALSE) {
+        myData[, 2] <- factor_in_order(myData[, 2])
+        myData[, 3] <- factor_in_order(myData[, 3])
       }
+
+      # the correlation of a sample with itself is not used
+      c1 <- cor(t(myData[, -c(1:3)]), use = "pairwise.complete.obs")
+      diag(c1) <- NA
+
+      # ---- Mean correlation in each group ----
+
+      levels_groups <- levels(as.factor(myData[, 1]))
+      myData_sum_cor <- lapply(levels_groups, function(g) {
+        samples <- which(myData[, 1] == g)
+        x <- as.numeric(as.character(c1[samples, samples]))
+
+        se_val <- round(sd(x, na.rm = TRUE) / sqrt(length(x)), 2)
+        mean_val <- round(mean(x, na.rm = TRUE), 2)
+        upper.conf.limit <- mean_val + 1.96 * se_val
+        lower.conf.limit <- mean_val - 1.96 * se_val
+
+        # table with one row; the names of the vector become the column names
+        y <- as.data.frame(c(
+          group = g, mean.Pearson.cor = mean_val,
+          sd.Pearson.cor = round(sd(x, na.rm = TRUE), 2), n = length(samples), se.Pearson.cor = se_val,
+          lower.conf.limit = lower.conf.limit,
+          upper.conf.limit = upper.conf.limit,
+          width.conf.interval = round(upper.conf.limit - lower.conf.limit, 2)
+        ))
+        colnames(y) <- NULL
+        return(t(y))
+      })
+      myData_sum_cor <- as.data.frame(bind_results(myData_sum_cor))
+      write.table(myData_sum_cor, file = "myData_sum_cor.txt", sep = "\t")
+
+      # numbers for the plot (all columns of the table are text)
+      for (column in c("mean.Pearson.cor", "lower.conf.limit", "upper.conf.limit")) {
+        myData_sum_cor[[column]] <- as.numeric(as.character(myData_sum_cor[[column]]))
+      }
+
+      # split the name of the group, e.g. "A:B", into "A" (group_num) and "B" (Factor2)
+      group_num <- gsub(myData_sum_cor$group, pattern = ":[a-z|A-Z|0-9|_|-]*", replacement = "")
+      myData_sum_cor <- cbind(myData_sum_cor, group_num)
+      Factor2 <- gsub(myData_sum_cor$group, pattern = "[a-z|A-Z|0-9|-|_]*:", replacement = "")
+      myData_sum_cor <- cbind(myData_sum_cor, Factor2)
+
+      # ---- Plot: one panel per level of factor 1 ----
+
+      plot_sample_cor <- ggplot(myData_sum_cor, aes(y = mean.Pearson.cor, x = Factor2, color = Factor2)) +
+        geom_point() +
+        (if (two_factors) facet_wrap(~group_num, scales = "free_x")) +
+        geom_errorbar(aes(ymin = lower.conf.limit, ymax = upper.conf.limit)) +
+        theme_axis_lines(cex.plots, line_width = 1) +
+        theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
+        scale_y_continuous(
+          name = "mean Pearson correlation\nbetween biological replicates in each group",
+          breaks = pretty_axis_breaks(10)
+        )
+
+      print(plot_sample_cor)
+    }
+    if (newdevice == TRUE) {
+      try(dev.off())
     }
   }
 
@@ -173,11 +164,8 @@ plot.pairwise.correlation <-
            plots.type = "cairo", Y = NA, cor.method = "spearman") {
     goodfeats_temp <- data_matrix
 
-    # NOTE: the file types are exchanged ("pdf" opens a png file), and the file is not closed here.
-    # Kept as in the original package.
     if (newdevice == TRUE) {
-      if (output.device.type != "pdf") {
-        try(dev.off(), silent = TRUE)
+      if (output.device.type == "pdf") {
         pdf("Pairwise.correlation.plots.pdf", width = plots.width, height = plots.height)
       } else {
         png("Pairwise.correlation.plots.png",
@@ -222,6 +210,9 @@ plot.pairwise.correlation <-
     # features without variation have no correlation
     cor1[is.na(cor1)] <- 0
     draw_correlation_heatmap(cor1, mainlab1)
+    if (newdevice == TRUE) {
+      dev.off()
+    }
 
     return(cor1)
   }
@@ -248,12 +239,9 @@ plot.pairwise.correlation.bipartite <-
         rownames(data_matrixB) <- data_matrixB$Name
 
         if (length(mz_column) < 1 && length(time_column) < 1) {
-          check_ind <- check_names
-          col_ind_rm <- c(check_ind)
+          col_ind_rm <- check_names
         } else if (length(mz_column) > 0 && length(time_column) > 0) {
-          # NOTE: check_ind is not defined here, so tables with Name, mz and time stop with an error.
-          # Kept as in the original package.
-          col_ind_rm <- c(check_ind, mz_column, time_column)
+          col_ind_rm <- c(check_names, mz_column, time_column)
         }
       }
     } else {
@@ -267,12 +255,9 @@ plot.pairwise.correlation.bipartite <-
     }
 
     goodfeats_temp <- rbind(data_matrix, data_matrixB)
-    print(newdevice)
-    print(output.device.type)
 
     if (newdevice == TRUE) {
       if (output.device.type == "pdf") {
-        try(dev.off(), silent = TRUE)
         pdf("Pairwise.correlation.plots.pdf", width = plots.width, height = plots.height)
       } else {
         png("Pairwise.correlation.plots.png",
@@ -287,7 +272,7 @@ plot.pairwise.correlation.bipartite <-
 
     # keep only the part of the matrix with set A in the rows and set B in the columns
     cor1 <- cor(t(goodfeats_temp[, -c(col_ind_rm)]), method = cor.method)
-    cor1 <- cor1[1:nrow(data_matrix), (nrow(data_matrix) + 1):(nrow(data_matrix) + nrow(data_matrixB))]
+    cor1 <- cor1[1:nrow(data_matrix), (nrow(data_matrix) + 1):(nrow(data_matrix) + nrow(data_matrixB)), drop = FALSE]
 
     corpval1 <- apply(cor1, 2, function(x) {
       cor_pvalue(x, n = ncol(goodfeats_temp[, -c(col_ind_rm)]))
@@ -298,8 +283,9 @@ plot.pairwise.correlation.bipartite <-
     if (!is_missing(cor.fdrthresh)) {
       qval <- correlation_qvalues(cor1, corpval1)
       cor1[qval > cor.fdrthresh] <- 0
+    }
+    if (!is_missing(pvalue.thresh)) {
       cor1[as.vector(corpval1) > pvalue.thresh] <- 0
-      cor1 <- as.matrix(cor1)
     }
 
     # long format: one row per pair of features
