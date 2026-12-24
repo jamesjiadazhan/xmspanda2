@@ -38,21 +38,115 @@ c(
 )
 ```
 
-All 120 features are different, but 12 of them have the same m/z as an earlier feature (with another retention time). The table is not sorted by m/z.
+All 120 features are different, but 12 of them have the same m/z as an earlier feature, with another retention time. The table is not sorted by m/z.
 
-## 2. Two groups with limma
+## 2. Features with the same m/z are removed
 
-Features with p < 0.05 should be selected. The missing-value filters are off, so all 120 features should be analyzed.
+`diffexp()` should analyze every feature. The original first rounds the m/z to 5 digits. If several features then have the same m/z, it only keeps the first one, even if the retention times are different (for example isomers). This happens before the feature selection, so it applies to all methods. It affects tables with the columns `mz` and `time`, but not tables with only a `Name` column.
+
+### Small example data
+
+The missing-value filters are off, so all 120 features should be analyzed.
 
 ```{r limma}
 limma_result <- run_diffexp(X, Y, "limma")
 all_features <- limma_result$all
+c(input = nrow(X), analyzed = nrow(all_features), lost = nrow(X) - nrow(all_features))
+```
+
+Messages about duplicates in the log file:
+
+```{r limma-log}
+grep("uplicate", limma_result$log, value = TRUE)
+```
+
+The features that have the same m/z as another feature, and their p-values in the result table. **"missing"** = the feature was removed.
+
+```{r same-mz}
+same_mz <- X[X$mz %in% X$mz[duplicated(X$mz)], c("mz", "time")]
+same_mz <- same_mz[order(same_mz$mz, same_mz$time), ]
+p_values <- all_features$P.value[match(feature_id(same_mz), feature_id(all_features))]
+same_mz$P.value <- ifelse(is.na(p_values), "missing", format(signif(p_values, 3)))
+knitr::kable(same_mz, row.names = FALSE)
+```
+
+### A test with a known answer
+
+Random data with 40 features. Features 20 and 21 have the same m/z and different retention times, like two isomers. **Only feature 21 is different between the groups**, so the analysis should find it.
+
+```{r known}
+set.seed(1)
+known <- as.data.frame(matrix(rnorm(40 * 20, mean = 20), 40, dimnames = list(NULL, paste0("S", 1:20))))
+known <- cbind(mz = 100.1 + 1:40, time = 10 + 1:40, known)
+known$mz[21] <- known$mz[20]
+known[21, 13:22] <- known[21, 13:22] + 8
+known_groups <- data.frame(SampleID = paste0("S", 1:20), Class = rep(c("A", "B"), each = 10))
+
+known_result <- run_diffexp(known, known_groups, "limma", normalization.method = "none", input.intensity.scale = "log2",
+  pvalue.thresh = 0.001, fdrthresh = 0.001)
+known_found <- n_rows(known_result$selected)
+if (known_found > 0) {
+  knitr::kable(known_result$selected[, c("mz", "time", "fold.change.log2", "P.value")], row.names = FALSE)
+} else {
+  cat("No features selected.")
+}
+```
+
+### Real data: H1N1 metabolomics, 4567 features
+
+The names of the features in this table have the form `mz_time`. The same data are analyzed in two formats: once with the columns `mz` and `time`, and once with only the column `Name`. The format should not matter.
+
+```{r h1n1}
+h1n1_names <- read_example("exh1n1_metabolome.txt")
+h1n1_groups <- read_example("exh1n1_classlabels.txt")
+mz_time <- do.call(rbind, strsplit(h1n1_names$Name, "_"))
+h1n1_mz_time <- data.frame(mz = as.numeric(mz_time[, 1]), time = as.numeric(mz_time[, 2]), h1n1_names[, -1], check.names = FALSE)
+
+c(
+  features = nrow(h1n1_mz_time),
+  "repeated m/z (5 digits)" = sum(duplicated(round(h1n1_mz_time$mz, 5))),
+  "repeated m/z and time" = sum(duplicated(paste(round(h1n1_mz_time$mz, 5), round(h1n1_mz_time$time, 3))))
+)
+
+result_names <- run_diffexp(h1n1_names, h1n1_groups, "limma")
+result_mz_time <- run_diffexp(h1n1_mz_time, h1n1_groups, "limma")
+
+id_names <- paste(round(as.numeric(mz_time[, 1]), 5), round(as.numeric(mz_time[, 2]), 3), sep = "_")
+id_names <- id_names[match(result_names$all$Name, h1n1_names$Name)]
+lost <- !(id_names %in% feature_id(result_mz_time$all))
+
+h1n1_counts <- data.frame(
+  "Features analyzed" = c(nrow(result_names$all), nrow(result_mz_time$all)),
+  "Features lost" = nrow(h1n1_names) - c(nrow(result_names$all), nrow(result_mz_time$all)),
+  "Features with p < 0.05" = c(sum(result_names$all$P.value < 0.05), sum(result_mz_time$all$P.value < 0.05)),
+  row.names = c("Only a Name column", "mz and time columns"), check.names = FALSE
+)
+knitr::kable(h1n1_counts)
+```
+
+Features with p < 0.05 in the table with names that are missing in the results of the table with `mz` and `time` (rank 1 = smallest p-value of all 4567 features):
+
+```{r h1n1-lost}
+lost_significant <- result_names$all[lost & result_names$all$P.value < 0.05, c("Name", "fold.change.log2", "P.value")]
+if (nrow(lost_significant) > 0) {
+  lost_significant$Rank <- rank(result_names$all$P.value)[match(lost_significant$Name, result_names$all$Name)]
+  lost_significant <- lost_significant[order(lost_significant$P.value), ]
+  lost_significant$P.value <- format(signif(lost_significant$P.value, 2), scientific = FALSE, drop0trailing = TRUE)
+  knitr::kable(lost_significant, row.names = FALSE, digits = 2)
+} else {
+  cat("None.")
+}
+```
+
+## 3. Wrong features are reported as selected
+
+Features with p < 0.05 should be selected. The original sorts the results by m/z, but takes the selected features by their row numbers in the unsorted table. This affects all tables that are not sorted by m/z.
+
+```{r selection}
 selected <- all_features[feature_id(all_features) %in% feature_id(limma_result$selected), ]
 
 limma_counts <- data.frame(
   Count = c(
-    "Features in the input" = nrow(X),
-    "Features analyzed" = nrow(all_features),
     "Features with p < 0.05" = sum(all_features$P.value < 0.05),
     "Features reported as selected" = nrow(selected),
     "Reported as selected, but p >= 0.05" = sum(selected$P.value >= 0.05),
@@ -75,12 +169,6 @@ worst <- selected[order(-selected$P.value), c("mz", "time", "fold.change.log2", 
 knitr::kable(head(worst, 8), row.names = FALSE, digits = c(5, 2, 2, 5))
 ```
 
-Messages about duplicates in the log file:
-
-```{r limma-log}
-grep("uplicate", limma_result$log, value = TRUE)
-```
-
 Box plots of the reported features, as drawn by the package (last page of the file, so the features with the lowest rank):
 
 ```{r limma-boxplots, echo = FALSE, out.width = "60%"}
@@ -89,41 +177,7 @@ last_page <- as.integer(sub(".*: *", "", grep("^Pages", system2("pdfinfo", shQuo
 package_figure(limma_result, "^Boxplots.selectedfeats.normalized.pdf$", "limma-boxplots.png", page = last_page)
 ```
 
-## 3. Features with the same m/z
-
-The features that have the same m/z as another feature, and their p-values in the result table. "missing" = not in the results.
-
-```{r same-mz}
-same_mz <- X[X$mz %in% X$mz[duplicated(X$mz)], c("mz", "time")]
-same_mz <- same_mz[order(same_mz$mz, same_mz$time), ]
-p_values <- all_features$P.value[match(feature_id(same_mz), feature_id(all_features))]
-same_mz$P.value <- ifelse(is.na(p_values), "missing", format(signif(p_values, 3)))
-knitr::kable(same_mz, row.names = FALSE)
-```
-
-## 4. A test with a known answer
-
-Random data with 40 features. Features 20 and 21 have the same m/z and different retention times, like two isomers. **Only feature 21 is different between the groups**, so the analysis should find it.
-
-```{r known}
-set.seed(1)
-known <- as.data.frame(matrix(rnorm(40 * 20, mean = 20), 40, dimnames = list(NULL, paste0("S", 1:20))))
-known <- cbind(mz = 100.1 + 1:40, time = 10 + 1:40, known)
-known$mz[21] <- known$mz[20]
-known[21, 13:22] <- known[21, 13:22] + 8
-known_groups <- data.frame(SampleID = paste0("S", 1:20), Class = rep(c("A", "B"), each = 10))
-
-known_result <- run_diffexp(known, known_groups, "limma", normalization.method = "none", input.intensity.scale = "log2",
-  pvalue.thresh = 0.001, fdrthresh = 0.001)
-known_found <- n_rows(known_result$selected)
-if (known_found > 0) {
-  knitr::kable(known_result$selected[, c("mz", "time", "fold.change.log2", "P.value")], row.names = FALSE)
-} else {
-  cat("No features selected.")
-}
-```
-
-## 5. Other methods
+## 4. Other methods
 
 If a method selects 50 features, they should be the 50 best ones. The last column counts the reported features that are not, according to the ranks in the table of all features.
 
@@ -140,7 +194,7 @@ method_table <- do.call(rbind, lapply(names(methods), function(name) {
 knitr::kable(method_table)
 ```
 
-## 6. Mixed model with a numeric outcome
+## 5. Mixed model with a numeric outcome
 
 Repeated measurements with a numeric outcome: `featselmethod = "lmregrepeat"` with random intercepts and slopes. This model cannot be fitted for a few features. Every other feature should have its own p-value.
 
@@ -164,41 +218,37 @@ ggplot2::ggplot(mixed_result$all, ggplot2::aes(seq_along(pvalues), pvalues)) +
   ggplot2::theme_bw(base_size = 12)
 ```
 
-## 7. Data without these problems
+## 6. Data without these problems
 
-The H1N1 example data, first 600 features. This table is sorted by m/z and has no repeated m/z values. Both versions should give the same results.
+The H1N1 table with only a `Name` column is not affected by the bugs above. Both versions should give the same results.
 
-```{r h1n1}
-X_h1n1 <- head(read_example("exh1n1_metabolome.txt"), 600)
-Y_h1n1 <- read_example("exh1n1_classlabels.txt")
-c("repeated m/z" = sum(duplicated(X_h1n1$mz)), "sorted by m/z" = !is.unsorted(X_h1n1$mz))
-
-h1n1_result <- run_diffexp(X_h1n1, Y_h1n1, "limma")
-h1n1 <- h1n1_result$all
-if (is.null(h1n1$mz)) h1n1[c("mz", "time")] <- do.call(rbind, lapply(strsplit(h1n1$Name, "_"), as.numeric))
-c(analyzed = nrow(h1n1), selected = nrow(h1n1_result$selected))
-knitr::kable(head(h1n1[order(h1n1$P.value), c("mz", "time", "fold.change.log2", "P.value")], 8), row.names = FALSE, digits = c(5, 2, 3, 7))
+```{r h1n1-names}
+h1n1 <- result_names$all
+c(analyzed = nrow(h1n1), selected = nrow(result_names$selected))
+knitr::kable(head(h1n1[order(h1n1$P.value), c("Name", "fold.change.log2", "P.value")], 8), row.names = FALSE, digits = c(0, 3, 8))
 ```
 
 ```{r h1n1-heatmap, echo = FALSE, out.width = "60%"}
-package_figure(h1n1_result, "^HCA_All_selectedfeats.png$", "h1n1-heatmap.png")
+package_figure(result_names, "^HCA_All_selectedfeats.png$", "h1n1-heatmap.png")
 ```
 
 ```{r save, include = FALSE}
-add_to_summary("limma: features analyzed (of 120)", nrow(all_features))
+add_to_summary("**Features lost, real data (H1N1, 4567 features)**", paste0("**", h1n1_counts[2, 2], "**"))
+add_to_summary("... of these with p < 0.05", nrow(lost_significant))
+add_to_summary("**Features lost, small example (120 features)**", paste0("**", nrow(X) - nrow(all_features), "**"))
+add_to_summary("Known difference in the second isomer found", if (known_found > 0) "yes" else "**no**")
 add_to_summary("limma: features reported as selected", nrow(selected))
-add_to_summary("limma: reported, but p >= 0.05", limma_counts[5, 1])
-add_to_summary("limma: p < 0.05, but not reported", limma_counts[6, 1])
+add_to_summary("limma: reported, but p >= 0.05", sum(selected$P.value >= 0.05))
+add_to_summary("limma: p < 0.05, but not reported", sum(all_features$P.value < 0.05) - sum(selected$P.value < 0.05))
 add_to_summary("Largest p-value of a reported feature", signif(max(selected$P.value), 2))
-add_to_summary("Known signal in the second isomer found", if (known_found > 0) "yes" else "no")
 for (i in 2:4) add_to_summary(paste0(method_table$Method[i], ": analyzed / selected / not among the best"), paste(method_table[i, 2:4], collapse = " / "))
 add_to_summary("Mixed model: different p-values", paste(mixed_counts[2, 1], "for", mixed_counts[1, 1], "features"))
 add_to_summary("Mixed model: features reported as selected", mixed_counts[3, 1])
-add_to_summary("H1N1 data: analyzed / selected", paste(nrow(h1n1), "/", nrow(h1n1_result$selected)))
-add_to_summary("H1N1 data: smallest p-value", signif(min(h1n1$P.value), 4))
+add_to_summary("H1N1, only names (not affected): analyzed / selected", paste(nrow(h1n1), "/", nrow(result_names$selected)))
 dir.create("results", showWarnings = FALSE)
 write.csv(summary_values, "results/xmspanda2.csv", row.names = FALSE)
-write.csv(h1n1[order(h1n1$mz, h1n1$time), c("mz", "time", "P.value")], "results/xmspanda2_h1n1_pvalues.csv", row.names = FALSE)
+h1n1$P.value <- signif(h1n1$P.value, 6)
+write.csv(h1n1[order(h1n1$Name), c("Name", "P.value")], "results/xmspanda2_h1n1_pvalues.csv", row.names = FALSE)
 ```
 
 ## Session

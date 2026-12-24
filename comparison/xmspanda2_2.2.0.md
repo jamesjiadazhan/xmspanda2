@@ -2,13 +2,18 @@ Results of xmspanda2 2.2.0
 ================
 
 - [1. Example data](#1-example-data)
-- [2. Two groups with limma](#2-two-groups-with-limma)
-- [3. Features with the same m/z](#3-features-with-the-same-mz)
-- [4. A test with a known answer](#4-a-test-with-a-known-answer)
-- [5. Other methods](#5-other-methods)
-- [6. Mixed model with a numeric
-  outcome](#6-mixed-model-with-a-numeric-outcome)
-- [7. Data without these problems](#7-data-without-these-problems)
+- [2. Features with the same m/z are
+  removed](#2-features-with-the-same-mz-are-removed)
+  - [Small example data](#small-example-data)
+  - [A test with a known answer](#a-test-with-a-known-answer)
+  - [Real data: H1N1 metabolomics, 4567
+    features](#real-data-h1n1-metabolomics-4567-features)
+- [3. Wrong features are reported as
+  selected](#3-wrong-features-are-reported-as-selected)
+- [4. Other methods](#4-other-methods)
+- [5. Mixed model with a numeric
+  outcome](#5-mixed-model-with-a-numeric-outcome)
+- [6. Data without these problems](#6-data-without-these-problems)
 - [Session](#session)
 
 This document runs `diffexp()` of xmspanda2 2.2.0, the version in this
@@ -59,67 +64,31 @@ c(
     ##                     0
 
 All 120 features are different, but 12 of them have the same m/z as an
-earlier feature (with another retention time). The table is not sorted
-by m/z.
+earlier feature, with another retention time. The table is not sorted by
+m/z.
 
-## 2. Two groups with limma
+## 2. Features with the same m/z are removed
 
-Features with p \< 0.05 should be selected. The missing-value filters
-are off, so all 120 features should be analyzed.
+`diffexp()` should analyze every feature. The original first rounds the
+m/z to 5 digits. If several features then have the same m/z, it only
+keeps the first one, even if the retention times are different (for
+example isomers). This happens before the feature selection, so it
+applies to all methods. It affects tables with the columns `mz` and
+`time`, but not tables with only a `Name` column.
+
+### Small example data
+
+The missing-value filters are off, so all 120 features should be
+analyzed.
 
 ``` r
 limma_result <- run_diffexp(X, Y, "limma")
 all_features <- limma_result$all
-selected <- all_features[feature_id(all_features) %in% feature_id(limma_result$selected), ]
-
-limma_counts <- data.frame(
-  Count = c(
-    "Features in the input" = nrow(X),
-    "Features analyzed" = nrow(all_features),
-    "Features with p < 0.05" = sum(all_features$P.value < 0.05),
-    "Features reported as selected" = nrow(selected),
-    "Reported as selected, but p >= 0.05" = sum(selected$P.value >= 0.05),
-    "p < 0.05, but not reported" = sum(all_features$P.value < 0.05) - sum(selected$P.value < 0.05)
-  )
-)
-knitr::kable(limma_counts)
+c(input = nrow(X), analyzed = nrow(all_features), lost = nrow(X) - nrow(all_features))
 ```
 
-|                                      | Count |
-|:-------------------------------------|------:|
-| Features in the input                |   120 |
-| Features analyzed                    |   120 |
-| Features with p \< 0.05              |    66 |
-| Features reported as selected        |    66 |
-| Reported as selected, but p \>= 0.05 |     0 |
-| p \< 0.05, but not reported          |     0 |
-
-Every point is a feature. All points above the dashed line (p = 0.05)
-should be orange, and all points below should be blue.
-
-``` r
-plot_selection(limma_result)
-```
-
-![](figures/xmspanda2/limma-plot-1.png)<!-- -->
-
-The reported features with the largest p-values:
-
-``` r
-worst <- selected[order(-selected$P.value), c("mz", "time", "fold.change.log2", "P.value")]
-knitr::kable(head(worst, 8), row.names = FALSE, digits = c(5, 2, 2, 5))
-```
-
-|       mz |   time | fold.change.log2 | P.value |
-|---------:|-------:|-----------------:|--------:|
-| 181.0718 | 419.90 |             0.39 | 0.03843 |
-| 123.0553 | 168.20 |             0.37 | 0.02906 |
-| 302.3055 |  16.66 |            -0.40 | 0.02072 |
-| 204.1230 |  70.49 |             0.30 | 0.01193 |
-| 123.0445 | 124.95 |             0.27 | 0.00601 |
-| 159.0513 |  32.22 |             0.25 | 0.00308 |
-| 361.2004 |  40.55 |             0.53 | 0.00251 |
-| 140.9945 |  17.34 |             0.54 | 0.00245 |
+    ##    input analyzed     lost 
+    ##      120      120        0
 
 Messages about duplicates in the log file:
 
@@ -129,15 +98,8 @@ grep("uplicate", limma_result$log, value = TRUE)
 
     ## character(0)
 
-Box plots of the reported features, as drawn by the package (last page
-of the file, so the features with the lowest rank):
-
-<img src="figures/xmspanda2/limma-boxplots.png" width="60%" />
-
-## 3. Features with the same m/z
-
 The features that have the same m/z as another feature, and their
-p-values in the result table. “missing” = not in the results.
+p-values in the result table. **“missing”** = the feature was removed.
 
 ``` r
 same_mz <- X[X$mz %in% X$mz[duplicated(X$mz)], c("mz", "time")]
@@ -174,7 +136,7 @@ knitr::kable(same_mz, row.names = FALSE)
 | 500.30408 | 161.08 | 3.93e-08 |
 | 500.30408 | 162.00 | 2.25e-12 |
 
-## 4. A test with a known answer
+### A test with a known answer
 
 Random data with 40 features. Features 20 and 21 have the same m/z and
 different retention times, like two isomers. **Only feature 21 is
@@ -202,7 +164,129 @@ if (known_found > 0) {
 |------:|-----:|-----------------:|--------:|
 | 120.1 |   31 |         -7.44591 |       0 |
 
-## 5. Other methods
+### Real data: H1N1 metabolomics, 4567 features
+
+The names of the features in this table have the form `mz_time`. The
+same data are analyzed in two formats: once with the columns `mz` and
+`time`, and once with only the column `Name`. The format should not
+matter.
+
+``` r
+h1n1_names <- read_example("exh1n1_metabolome.txt")
+h1n1_groups <- read_example("exh1n1_classlabels.txt")
+mz_time <- do.call(rbind, strsplit(h1n1_names$Name, "_"))
+h1n1_mz_time <- data.frame(mz = as.numeric(mz_time[, 1]), time = as.numeric(mz_time[, 2]), h1n1_names[, -1], check.names = FALSE)
+
+c(
+  features = nrow(h1n1_mz_time),
+  "repeated m/z (5 digits)" = sum(duplicated(round(h1n1_mz_time$mz, 5))),
+  "repeated m/z and time" = sum(duplicated(paste(round(h1n1_mz_time$mz, 5), round(h1n1_mz_time$time, 3))))
+)
+```
+
+    ##                features repeated m/z (5 digits)   repeated m/z and time 
+    ##                    4567                     341                       0
+
+``` r
+result_names <- run_diffexp(h1n1_names, h1n1_groups, "limma")
+result_mz_time <- run_diffexp(h1n1_mz_time, h1n1_groups, "limma")
+
+id_names <- paste(round(as.numeric(mz_time[, 1]), 5), round(as.numeric(mz_time[, 2]), 3), sep = "_")
+id_names <- id_names[match(result_names$all$Name, h1n1_names$Name)]
+lost <- !(id_names %in% feature_id(result_mz_time$all))
+
+h1n1_counts <- data.frame(
+  "Features analyzed" = c(nrow(result_names$all), nrow(result_mz_time$all)),
+  "Features lost" = nrow(h1n1_names) - c(nrow(result_names$all), nrow(result_mz_time$all)),
+  "Features with p < 0.05" = c(sum(result_names$all$P.value < 0.05), sum(result_mz_time$all$P.value < 0.05)),
+  row.names = c("Only a Name column", "mz and time columns"), check.names = FALSE
+)
+knitr::kable(h1n1_counts)
+```
+
+|                     | Features analyzed | Features lost | Features with p \< 0.05 |
+|:--------------------|------------------:|--------------:|------------------------:|
+| Only a Name column  |              4567 |             0 |                     316 |
+| mz and time columns |              4567 |             0 |                     316 |
+
+Features with p \< 0.05 in the table with names that are missing in the
+results of the table with `mz` and `time` (rank 1 = smallest p-value of
+all 4567 features):
+
+``` r
+lost_significant <- result_names$all[lost & result_names$all$P.value < 0.05, c("Name", "fold.change.log2", "P.value")]
+if (nrow(lost_significant) > 0) {
+  lost_significant$Rank <- rank(result_names$all$P.value)[match(lost_significant$Name, result_names$all$Name)]
+  lost_significant <- lost_significant[order(lost_significant$P.value), ]
+  lost_significant$P.value <- format(signif(lost_significant$P.value, 2), scientific = FALSE, drop0trailing = TRUE)
+  knitr::kable(lost_significant, row.names = FALSE, digits = 2)
+} else {
+  cat("None.")
+}
+```
+
+    ## None.
+
+## 3. Wrong features are reported as selected
+
+Features with p \< 0.05 should be selected. The original sorts the
+results by m/z, but takes the selected features by their row numbers in
+the unsorted table. This affects all tables that are not sorted by m/z.
+
+``` r
+selected <- all_features[feature_id(all_features) %in% feature_id(limma_result$selected), ]
+
+limma_counts <- data.frame(
+  Count = c(
+    "Features with p < 0.05" = sum(all_features$P.value < 0.05),
+    "Features reported as selected" = nrow(selected),
+    "Reported as selected, but p >= 0.05" = sum(selected$P.value >= 0.05),
+    "p < 0.05, but not reported" = sum(all_features$P.value < 0.05) - sum(selected$P.value < 0.05)
+  )
+)
+knitr::kable(limma_counts)
+```
+
+|                                      | Count |
+|:-------------------------------------|------:|
+| Features with p \< 0.05              |    66 |
+| Features reported as selected        |    66 |
+| Reported as selected, but p \>= 0.05 |     0 |
+| p \< 0.05, but not reported          |     0 |
+
+Every point is a feature. All points above the dashed line (p = 0.05)
+should be orange, and all points below should be blue.
+
+``` r
+plot_selection(limma_result)
+```
+
+![](figures/xmspanda2/limma-plot-1.png)<!-- -->
+
+The reported features with the largest p-values:
+
+``` r
+worst <- selected[order(-selected$P.value), c("mz", "time", "fold.change.log2", "P.value")]
+knitr::kable(head(worst, 8), row.names = FALSE, digits = c(5, 2, 2, 5))
+```
+
+|       mz |   time | fold.change.log2 | P.value |
+|---------:|-------:|-----------------:|--------:|
+| 181.0718 | 419.90 |             0.39 | 0.03843 |
+| 123.0553 | 168.20 |             0.37 | 0.02906 |
+| 302.3055 |  16.66 |            -0.40 | 0.02072 |
+| 204.1230 |  70.49 |             0.30 | 0.01193 |
+| 123.0445 | 124.95 |             0.27 | 0.00601 |
+| 159.0513 |  32.22 |             0.25 | 0.00308 |
+| 361.2004 |  40.55 |             0.53 | 0.00251 |
+| 140.9945 |  17.34 |             0.54 | 0.00245 |
+
+Box plots of the reported features, as drawn by the package (last page
+of the file, so the features with the lowest rank):
+
+<img src="figures/xmspanda2/limma-boxplots.png" width="60%" />
+
+## 4. Other methods
 
 If a method selects 50 features, they should be the 50 best ones. The
 last column counts the reported features that are not, according to the
@@ -228,7 +312,7 @@ knitr::kable(method_table)
 | Random forest |      120 |       55 |                                0 |
 | PLS           |      120 |       52 |                                0 |
 
-## 6. Mixed model with a numeric outcome
+## 5. Mixed model with a numeric outcome
 
 Repeated measurements with a numeric outcome:
 `featselmethod = "lmregrepeat"` with random intercepts and slopes. This
@@ -263,45 +347,33 @@ ggplot2::ggplot(mixed_result$all, ggplot2::aes(seq_along(pvalues), pvalues)) +
 
 ![](figures/xmspanda2/mixed-plot-1.png)<!-- -->
 
-## 7. Data without these problems
+## 6. Data without these problems
 
-The H1N1 example data, first 600 features. This table is sorted by m/z
-and has no repeated m/z values. Both versions should give the same
-results.
-
-``` r
-X_h1n1 <- head(read_example("exh1n1_metabolome.txt"), 600)
-Y_h1n1 <- read_example("exh1n1_classlabels.txt")
-c("repeated m/z" = sum(duplicated(X_h1n1$mz)), "sorted by m/z" = !is.unsorted(X_h1n1$mz))
-```
-
-    ##  repeated m/z sorted by m/z 
-    ##             0             1
+The H1N1 table with only a `Name` column is not affected by the bugs
+above. Both versions should give the same results.
 
 ``` r
-h1n1_result <- run_diffexp(X_h1n1, Y_h1n1, "limma")
-h1n1 <- h1n1_result$all
-if (is.null(h1n1$mz)) h1n1[c("mz", "time")] <- do.call(rbind, lapply(strsplit(h1n1$Name, "_"), as.numeric))
-c(analyzed = nrow(h1n1), selected = nrow(h1n1_result$selected))
+h1n1 <- result_names$all
+c(analyzed = nrow(h1n1), selected = nrow(result_names$selected))
 ```
 
     ## analyzed selected 
-    ##      600       45
+    ##     4567      316
 
 ``` r
-knitr::kable(head(h1n1[order(h1n1$P.value), c("mz", "time", "fold.change.log2", "P.value")], 8), row.names = FALSE, digits = c(5, 2, 3, 7))
+knitr::kable(head(h1n1[order(h1n1$P.value), c("Name", "fold.change.log2", "P.value")], 8), row.names = FALSE, digits = c(0, 3, 8))
 ```
 
-|        mz |   time | fold.change.log2 |   P.value |
-|----------:|-------:|-----------------:|----------:|
-| 114.01622 |  26.21 |           -4.021 | 0.0000052 |
-| 111.98408 |  26.39 |           -3.181 | 0.0001070 |
-| 116.04693 | 252.50 |           -2.001 | 0.0006157 |
-|  89.49073 |  26.30 |           -5.768 | 0.0010094 |
-|  96.04409 | 129.38 |            1.048 | 0.0011410 |
-|  90.00505 |  26.28 |           -1.852 | 0.0023358 |
-| 102.05468 | 234.72 |           -1.679 | 0.0027711 |
-|  98.05735 | 226.74 |            3.187 | 0.0039947 |
+| Name                 | fold.change.log2 |    P.value |
+|:---------------------|-----------------:|-----------:|
+| 114.0162239_26.206   |           -4.021 | 0.00000430 |
+| 192.0649405_202.253  |           -2.832 | 0.00001571 |
+| 509.3782577_272.252  |           -3.427 | 0.00002230 |
+| 151.143684_227.71    |            4.496 | 0.00003030 |
+| 210.0948032_201.708  |           -2.879 | 0.00008975 |
+| 111.9840792_26.3901  |           -3.181 | 0.00009167 |
+| 209.0914685_202.071  |           -2.947 | 0.00013127 |
+| 237.0863286_216.4715 |           -2.345 | 0.00033461 |
 
 <img src="figures/xmspanda2/h1n1-heatmap.png" width="60%" />
 

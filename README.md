@@ -18,7 +18,7 @@ xmspanda2 is a modernized version of [xmsPANDA](https://github.com/kuppal2/xmsPA
 |---|---|---|
 | **Results** | reference | **the same** for limma, one-way ANOVA, t test and PLS (3,809 features, data not affected by the bugs) |
 | **Selected features** | can be wrong if the table is not sorted by m/z | **correct in any order** |
-| **Features with the same or nearly the same m/z** | only the first one is kept | **all are analyzed** |
+| **Features with the same or nearly the same m/z** | only the first one is kept: **341 of 4,567 features lost** in the H1N1 example data, also the one with the smallest p-value | **all are analyzed** |
 | **Speed**, limma, 4,561 features, 10 samples | 94 s | **8.5 s (11x faster)** |
 | **Time to load the package** | 4.2 s | 1.0 s |
 | **Packages to install**, including indirect ones | 224 | **29**; packages for special methods are optional |
@@ -113,8 +113,8 @@ The feature table has the columns `mz` and `time` (or `Name`), followed by one c
 
 This version fixes the bugs that were still left from xmsPANDA 1.3.2. **Please run your analyses again if your feature table is not sorted by m/z, if it has features with the same or nearly the same m/z and different retention times, or if you used one of the functions or settings in the first list.**
 
+- **Fixed: `diffexp()` and `diffexp.lite()` removed features with the same m/z.** The m/z was first rounded to 5 digits. If several features then had the same m/z but different retention times (for example isomers), only the first one was analyzed. The others were removed as "duplicates", without listing them; `diffexp()` wrote this message only to the log file. This applies to all methods. **In the H1N1 example data with the columns `mz` and `time`, 341 of 4,567 features were lost. Eleven of them had p < 0.05, and one had the smallest p-value of all** ([see the comparison](comparison/README.md)). Now all of them are analyzed. Tables are not affected if they have only a `Name` column, or if `sum(duplicated(round(mz, 5)))` is 0.
 - **Fixed: `diffexp()` and `diffexp.lite()` reported wrong features as selected if the feature table was not sorted by m/z.** The results were sorted by m/z, but the selected features were then taken by their row numbers in the unsorted table. This changed the table of selected features (`..._selectedfeatures.txt`, `diffexp_metabs`) and everything made from it: box plots, line plots, PCA, ROC curves, accuracy, and the combined results of several methods. The table with all features (`..._allfeatures.txt`) had the correct p-values. In the example data, the limma "selected" features had p-values up to 0.98. Tables that are sorted by m/z and retention time are not affected.
-- **Fixed: `diffexp()` and `diffexp.lite()` removed features with the same m/z.** The m/z was first rounded to 5 digits. If several features then had the same m/z but different retention times (for example isomers), only the first one was analyzed. The others were removed as "duplicates", with a message only in the log file. This applies to all methods. In the example data `exh1n1`, 335 of 4,561 features with different m/z values were lost. Now all of them are analyzed. Tables are not affected if all m/z values are different after rounding to 5 digits.
 
 **Results that change**
 
