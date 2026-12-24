@@ -2,7 +2,36 @@
 
 Biomarker discovery, network analysis and exploratory data analysis for metabolomics and other omics data, in R.
 
-xmspanda2 is a modernized version of [xmsPANDA](https://github.com/kuppal2/xmsPANDA) by Karan Uppal. It has the same functions and arguments, works with current versions of R, and needs far fewer packages: 29 including indirect ones, instead of 224.
+xmspanda2 is a modernized version of [xmsPANDA](https://github.com/kuppal2/xmsPANDA) by Karan Uppal.
+
+## Why use xmspanda2
+
+> **About 11x faster: 8.5 seconds instead of 94 seconds** for a complete limma analysis of 4,561 features, with all tables and figures.
+>
+> **29 packages instead of 224**, including indirect ones.
+>
+> **Same results as the original where the original is correct, and its known bugs are fixed.** Some of these bugs selected wrong features or lost features without a clear warning.
+
+**The code was simplified and reorganized for easier maintenance and better performance.** The functions and arguments are the same: in older scripts, replace `library(xmsPANDA)` with `library(xmspanda2)`.
+
+| | xmsPANDA | xmspanda2 |
+|---|---|---|
+| **Results** | reference | **the same** for limma, one-way ANOVA, t test and PLS (3,809 features, data not affected by the bugs) |
+| **Selected features** | can be wrong if the table is not sorted by m/z | **correct in any order** |
+| **Features with the same or nearly the same m/z** | only the first one is kept | **all are analyzed** |
+| **Speed**, limma, 4,561 features, 10 samples | 94 s | **8.5 s (11x faster)** |
+| **Time to load the package** | 4.2 s | 1.0 s |
+| **Packages to install**, including indirect ones | 224 | **29**; packages for special methods are optional |
+| **Code** | 24,400 lines | **13,600 lines (44% less)**, organized by topic, with comments and tests |
+
+If you used xmsPANDA before, see [Changes](#changes) for the analyses that should be run again.
+
+Measured on an Apple silicon Mac with R 4.3.2 and the example data `exh1n1`. The times are averages of two runs. xmsPANDA was version 1.3.3, a copy of 1.3.2 that was adapted to run in current versions of R; the lines of code are those of 1.3.2.
+
+Small differences that remain:
+
+- Some figures look slightly different, for example the PCA and PLS score plots. The signs of PLS components can be flipped.
+- Correlations are calculated with `stats::cor()` instead of WGCNA. This changes networks and correlation plots only for data with very large values and little variation, where WGCNA lost precision.
 
 ## Features
 
@@ -76,25 +105,14 @@ The feature table has the columns `mz` and `time` (or `Name`), followed by one c
 | Two factors | Sample, Factor1, Factor2 |
 | Repeated measures | Sample, Subject, Factor1 (then Factor2) |
 
-## Differences from xmsPANDA 1.3.2
-
-- Works with R 4.2 and newer and current versions of its packages.
-- mixOmics, plsgenomics, pROC, ROCR, qvalue, ggpubr, plyr and many other packages are no longer needed. PCA, PLS, sparse PLS, PLS-DA, multilevel models, VIP, cross-validation and network plots are done with R code in this package, checked against the original packages.
-- Packages for special methods are optional.
-- Some figures look slightly different, for example the PCA and PLS score plots. The signs of PLS components can be flipped.
-- Correlations are calculated with `stats::cor()` instead of WGCNA. This changes networks and correlation plots only for data with very large values and little variation, where WGCNA lost precision.
-- The code is organized by topic, see below.
-
-Scripts for xmsPANDA work after replacing `library(xmsPANDA)` with `library(xmspanda2)`.
-
 ## Changes
 
 ### 2.2.0
 
-This version fixes the bugs that were still left from xmsPANDA 1.3.2. **Please run your analyses again if your feature table is not sorted by m/z, if it has features with the same m/z and different retention times, or if you used one of the functions or settings in the first list.**
+This version fixes the bugs that were still left from xmsPANDA 1.3.2. **Please run your analyses again if your feature table is not sorted by m/z, if it has features with the same or nearly the same m/z and different retention times, or if you used one of the functions or settings in the first list.**
 
 - **Fixed: `diffexp()` and `diffexp.lite()` reported wrong features as selected if the feature table was not sorted by m/z.** The results were sorted by m/z, but the selected features were then taken by their row numbers in the unsorted table. This changed the table of selected features (`..._selectedfeatures.txt`, `diffexp_metabs`) and everything made from it: box plots, line plots, PCA, ROC curves, accuracy, and the combined results of several methods. The table with all features (`..._allfeatures.txt`) had the correct p-values. In the example data, the limma "selected" features had p-values up to 0.98. Tables that are sorted by m/z and retention time are not affected.
-- **Fixed: `diffexp()` and `diffexp.lite()` removed features with the same m/z.** If several features had the same m/z but different retention times (for example isomers), only the first one was analyzed. The others were removed as "duplicates", with a message only in the log file. This applies to all methods. In the example data, 12 of 120 features were lost. Now all of them are analyzed. Tables without repeated m/z values are not affected.
+- **Fixed: `diffexp()` and `diffexp.lite()` removed features with the same m/z.** The m/z was first rounded to 5 digits. If several features then had the same m/z but different retention times (for example isomers), only the first one was analyzed. The others were removed as "duplicates", with a message only in the log file. This applies to all methods. In the example data `exh1n1`, 335 of 4,561 features with different m/z values were lost. Now all of them are analyzed. Tables are not affected if all m/z values are different after rounding to 5 digits.
 
 **Results that change**
 
@@ -169,7 +187,8 @@ This version fixes bugs that xmsPANDA 1.3.2 also has. **Please run the analysis 
 
 ### 2.0.0
 
-- First version of xmspanda2, see "Differences from xmsPANDA 1.3.2".
+- First version of xmspanda2: works with R 4.2 and newer and current versions of its packages.
+- mixOmics, plsgenomics, pROC, ROCR, qvalue, ggpubr, plyr and many other packages are no longer needed. PCA, PLS, sparse PLS, PLS-DA, multilevel models, VIP, cross-validation and network plots are done with R code in this package, checked against the original packages.
 
 ## Organization of the code
 
